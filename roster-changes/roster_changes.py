@@ -54,6 +54,7 @@ import sys
 import unicodedata
 import urllib.error
 from datetime import UTC, date, datetime
+from itertools import pairwise
 from pathlib import Path
 
 from asf_access import Access, add_robots_option
@@ -447,7 +448,7 @@ def size_drops(minutes: dict | None) -> list[dict]:
             "pmc": [a["size"]["pmc"], b["size"]["pmc"]],
             "committers": [a["size"]["committers"], b["size"]["committers"]],
         }
-        for a, b in zip(sized, sized[1:])
+        for a, b in pairwise(sized)
         if b["size"]["pmc"] < a["size"]["pmc"] or b["size"]["committers"] < a["size"]["committers"]
     ][::-1]
 
@@ -680,6 +681,20 @@ def take_snapshot(cache: dict, new: dict, names: dict) -> str | None:
     return None
 
 
+def read_minutes(cache: dict, url: str, fetch) -> None:
+    """Bring the minutes in the cache up to date. Raises when the page looks wrong."""
+    old = cache.get("minutes") or {}
+    current = old and cache.get("parser") == PARSER
+    code, page, etag = fetch(url, cache.get("etag") if current else None)
+    if code == 304:
+        return
+    fresh = parse_page(page)
+    for part in ("appointments", "reports"):
+        if old.get(part) and not fresh[part]:
+            raise ValueError(f"the page lost all its {part}")
+    cache.update(minutes=fresh, etag=etag, parser=PARSER)
+
+
 def update_project(
     pid: str, entry: dict, rosters: dict, names: dict, roster_problems: list[str], data_dir: Path, fetch, today: date
 ) -> dict:
@@ -691,16 +706,8 @@ def update_project(
         raise SystemExit(f"{cache_path} cannot be read. Restore or remove it, then run again.")
     problems = list(roster_problems)
     url = MINUTES + entry["href"]
-    current = cache.get("minutes") and cache.get("parser") == PARSER
     try:
-        code, page, etag = fetch(url, cache.get("etag") if current else None)
-        if code != 304:
-            fresh = parse_page(page)
-            old = cache.get("minutes") or {}
-            for part in ("appointments", "reports"):
-                if old.get(part) and not fresh[part]:
-                    raise ValueError(f"the page lost all its {part}")
-            cache.update(minutes=fresh, etag=etag, parser=PARSER)
+        read_minutes(cache, url, fetch)
         cache["minutes_checked"] = today.isoformat()
     except (OSError, ValueError) as e:
         problems.append(f"minutes: {e}")
@@ -719,7 +726,7 @@ def update_project(
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
     add_cache_option(ap)
     add_robots_option(ap)

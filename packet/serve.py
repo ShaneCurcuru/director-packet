@@ -38,7 +38,7 @@ import os
 import re
 import sys
 import threading
-from email.utils import parsedate_to_datetime
+from email.utils import formatdate, parsedate_to_datetime
 from functools import partial
 from http.client import HTTPException
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -79,7 +79,7 @@ class Metrics:
         path = self.folder / name
         headers = {}
         if path.exists():
-            headers["If-Modified-Since"] = SimpleHTTPRequestHandler.date_time_string(None, path.stat().st_mtime)
+            headers["If-Modified-Since"] = formatdate(path.stat().st_mtime, usegmt=True)
         try:
             answer = self.access.open(METRICS + name, headers)
         except HTTPError as e:
@@ -128,7 +128,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     ap.add_argument("--port", type=int, default=8000)
     add_cache_option(ap)
     add_robots_option(ap)
@@ -138,7 +138,8 @@ def main(argv=None) -> int:
     server = ThreadingHTTPServer(("127.0.0.1", args.port), partial(Handler, root=folder.parent, metrics=metrics))
     server.daemon_threads = True
     print(
-        f"Open http://localhost:{server.server_port}/packet/ and press Ctrl+C here to stop.\nCollected data: {folder.parent}",
+        f"Open http://localhost:{server.server_port}/packet/ and press Ctrl+C here to stop.\n"
+        f"Collected data: {folder.parent}",
         flush=True,
     )
     threading.Thread(target=lambda: [metrics.refresh(name) for name in FIRST], daemon=True).start()

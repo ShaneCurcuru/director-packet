@@ -48,10 +48,14 @@ import statistics
 import sys
 import urllib.parse
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
+from itertools import pairwise
+from typing import TYPE_CHECKING
 
 from asf_access import Access, add_robots_option
 from cache_folder import add_cache_option, cache_folder
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 ARCHIVE = "https://lists.apache.org/"
 ATR = "https://releases.apache.org/"  # Apache Trusted Releases, the first source for all release data
@@ -88,16 +92,20 @@ TOOL_LIST = re.compile(
 REPLY = re.compile(r"^\W{0,2}(?:was:?\s+)?(?:re|aw|wg|sv|antw|fwd?|回复|答复|回覆)\s*[:：]\s*", re.I)
 TAG = re.compile(r"^(?:\[[^\[\]]*\]?|\w+\])\s*:?\s*")
 VERSION = re.compile(
-    r"(?<![\w.])v?(\d+(?:\.\d+)+(?:[-. ]?(?:alpha|beta|milestone|preview|m)[-. ]?\d*(?![a-z]))?)(?:[-.]?(?:incubating|rc[-.]?\d+))*(?![\w]|\.\d)",
+    r"(?<![\w.])v?(\d+(?:\.\d+)+(?:[-. ]?(?:alpha|beta|milestone|preview|m)[-. ]?\d*(?![a-z]))?)"
+    r"(?:[-.]?(?:incubating|rc[-.]?\d+))*(?![\w]|\.\d)",
     re.I,
 )
 DATE = re.compile(r"\b(20\d\d-\d\d-\d\d)\b")
 CANDIDATE = re.compile(r"(?:(?<![a-z])rc|\brelease candidate|\bcandidate)\s*[-#.]?\s*(\d+)\b", re.I)
 # Votes about something else, even when they name a version.
-VERB = r"\b(?:accept|add|adopt|change|deprecate|donate|drop|graduate|migrate|move|remove|require|retire|sunset|switch|upgrade)(?:s|d|ed)?\b"
+VERB = (
+    r"\b(?:accept|add|adopt|change|deprecate|donate|drop|graduate|migrate|move|remove|require|retire|sunset|switch"
+    r"|upgrade)(?:s|d|ed)?\b"
+)
 OTHER_VOTE = re.compile(
-    r"\b[A-Z]{1,6}IP-?\d|\bip clearance\b|\b(?:adopting|adoption|backports?|bylaws|chair|committer|donation|dropping|eol|extending|end of life|"
-    r"graduation|logo|moving|pmc|proposal|removing|retiring|upgrading)\b"
+    r"\b[A-Z]{1,6}IP-?\d|\bip clearance\b|\b(?:adopting|adoption|backports?|bylaws|chair|committer|donation|dropping"
+    r"|eol|extending|end of life|graduation|logo|moving|pmc|proposal|removing|retiring|upgrading)\b"
     r"|\brelease (?:plan|process|polic|schedul|manager|cadence|train|branch|cycle|line|preparation(?! date))",
     re.I,
 )
@@ -152,15 +160,8 @@ def plain_version(version: str) -> str:
     return re.sub(r"[-. ]*(alpha|beta|milestone|preview|m)[-. ]*(?=\d|$)", r"-\1-", version.lower()).rstrip("-")
 
 
-def parse_subject(subject: str) -> dict | None:
-    """What a subject says about a vote, or None if it is not vote mail.
-
-    kind      start, result or cancel (cancel also covers a failed vote)
-    reply     it answers another mail, so it cannot start a vote
-    release   the vote is about a release, not about a proposal or a person
-    versions, rc, names   what is being released
-    """
-    text = " ".join((subject or "").replace("`", "").split())
+def strip_marks(text: str) -> tuple[str, str, bool]:
+    """The subject without the marks around it, those marks in small letters, and whether it is a reply."""
     tags, reply = "", False
     while True:
         if m := re.match(r"(subject:|called off\W)\s*", text, re.I):
@@ -176,8 +177,12 @@ def parse_subject(subject: str) -> dict | None:
         text = text[: m.start()]
     if m := re.search(r"\s+\[(?!rc)[^\[\]]*\]$", text, re.I):  # a mark or a repository name at the end
         tags, text = tags + m[0].lower(), text[: m.start()]
-    reply = reply or "reminder" in tags
     text = text.strip(" ()") if text.startswith(("(", ")")) else text.strip()
+    return text, tags, reply or "reminder" in tags
+
+
+def subject_kind(text: str, tags: str) -> str | None:
+    """start, result or cancel, or None if it is not vote mail."""
     if re.search(r"jira|discuss|announce|draft|git", tags):
         return None
     if re.search(r"cance|withdr|abort|fail", tags):
@@ -188,8 +193,21 @@ def parse_subject(subject: str) -> dict | None:
         kind = "start"
     else:
         return None
-    if re.search(r"\b(?:cancell?ed|failed|withdrawn|aborted)\W*$", text, re.I):
-        kind = "cancel"
+    return "cancel" if re.search(r"\b(?:cancell?ed|failed|withdrawn|aborted)\W*$", text, re.I) else kind
+
+
+def parse_subject(subject: str) -> dict | None:
+    """What a subject says about a vote, or None if it is not vote mail.
+
+    kind      start, result or cancel (cancel also covers a failed vote)
+    reply     it answers another mail, so it cannot start a vote
+    release   the vote is about a release, not about a proposal or a person
+    versions, rc, names   what is being released
+    """
+    text, tags, reply = strip_marks(" ".join((subject or "").replace("`", "").split()))
+    kind = subject_kind(text, tags)
+    if not kind:
+        return None
     rc = CANDIDATE.search(text)
     if not VERSION.search(text):  # "xslt3.0 alpha2"
         text = re.sub(r"(?<=[a-z]{3})(?=\d+\.\d)", " ", text)
@@ -238,7 +256,8 @@ CALLED_OFF = re.compile(
 )
 FAILED = re.compile(
     r"\bvote (?:for|on)\b(?:[^.!?]|(?<=\d)\.(?=\d)){0,60}?\bhas failed\b"
-    r"|\b(?:vote|candidate|rc-?\d*)\b[^.!?]{0,40}?\b(?:(?:fail(?:s|ed)|refused)\b|a non-starter\b)|\b(?:will|I'll) re-?spin\b",
+    r"|\b(?:vote|candidate|rc-?\d*)\b[^.!?]{0,40}?\b(?:(?:fail(?:s|ed)|refused)\b|a non-starter\b)"
+    r"|\b(?:will|I'll) re-?spin\b",
     re.I,
 )
 NOT_PASSED = re.compile(
@@ -246,7 +265,8 @@ NOT_PASSED = re.compile(
 )
 # Next to "I'm closing this vote", these mean that it did not pass.
 NEXT_TRY = re.compile(
-    r"\b(?:another|create an?|creating an?|raising the next|the next|working on|redo) (?:new )?(?:release candidate|candidate|rc-?\d*|it)\b",
+    r"\b(?:another|create an?|creating an?|raising the next|the next|working on|redo) (?:new )?"
+    r"(?:release candidate|candidate|rc-?\d*|it)\b",
     re.I,
 )
 UNSURE = re.compile(r"\b(?:if|once|when|unless|until|tomorrow)\b|\?", re.I)
@@ -254,12 +274,13 @@ UNSURE = re.compile(r"\b(?:if|once|when|unless|until|tomorrow)\b|\?", re.I)
 # up to a decision: "after 72 hours, the vote passes", "it needs a fix, so I'm cancelling this vote".
 RULES = re.compile(r"\b(?:after|before|needs?|require[sd]?|minimum|at least|would|should|not)\b|n't\b", re.I)
 DECIDED = re.compile(
-    r"\bI(?:'m| am) (?:cancell?|clos)ing (?:this|the)\b|\bvote (?:is|has) (?:now |hereby )?(?:cancell?ed|withdrawn|failed)\b",
+    r"\bI(?:'m| am) (?:cancell?|clos)ing (?:this|the)\b"
+    r"|\bvote (?:is|has) (?:now |hereby )?(?:cancell?ed|withdrawn|failed)\b",
     re.I,
 )
 
 
-def closing_words(body: str) -> str | None:
+def closing_words(body: str | None) -> str | None:
     """What a mail says about the vote: "result" (it passed, or the result follows),
     "cancel", "failed" (weaker words than a cancel), "closed" (no outcome given),
     "mistake" (sent to the wrong list, or names the wrong version), or None."""
@@ -335,8 +356,8 @@ def same_release(vote: dict, p: dict) -> int:
     if a == b:
         return 2
     # "HttpCore" is "HttpComponents Core"
-    part = lambda x, y: all(any(w in z or z in w for z in y) for w in x)
-    return 1 if a <= b or b <= a or (part(a, b) and part(b, a)) else 0
+    alike = all(any(w in z or z in w for z in y) for x, y in ((a, b), (b, a)) for w in x)
+    return 1 if a <= b or b <= a or alike else 0
 
 
 def same_component(component: str, vote: dict) -> bool:
@@ -348,61 +369,78 @@ def same_component(component: str, vote: dict) -> bool:
     return not a or not b or any(x in y or y in x for x in a for y in b)
 
 
+def same_text(vote: dict, p: dict) -> bool:
+    return vote["text"].lower() == p["text"].lower()
+
+
+def called_again(votes: list[dict], m: dict, p: dict) -> dict | None:
+    """The vote that this mail calls a second time. A closed vote starts again, except
+    that nobody votes twice on a candidate that has a result."""
+    for v in votes:
+        recent = (day(m["at"]) - day(v["at"])).days <= OPEN_DAYS
+        if same_text(v, p) and recent and (not v["closed"] or (v["closed"][0] == "result" and p["rc"] is not None)):
+            return v
+    return None
+
+
+def says_about(vote: dict | None, m: dict, p: dict) -> str | None:
+    """What a mail says about the vote whose thread it is in, or about any vote if its subject has a mark."""
+    if p["kind"] != "start":
+        return p["kind"]
+    if not vote:
+        return None
+    # The person who called the vote closes it. Others count only when the
+    # whole mail was read, and it says that the vote passed or closed.
+    theirs = m["sender"].lower() == vote["mail"]["sender"].lower()
+    return m["says"] if theirs or (m.get("full") and m["says"] in ("result", "closed")) else None
+
+
+def best_match(votes: list[dict], p: dict) -> dict | None:
+    """The newest vote that fits a subject outside its thread."""
+    if p["reply"] or not (p["release"] or p["rc"] is not None):
+        return None
+    fits = [(same_release(v, p), v["at"], i) for i, v in enumerate(votes)]
+    best = max((f for f in fits if f[0]), default=None)
+    return votes[best[2]] if best else None
+
+
+def close(vote: dict, kind: str, m: dict, marked: bool) -> None:
+    """Note how a vote ended. ``marked``: the subject says so, which counts more than words in a reply."""
+    if vote["closed"] and (not marked or vote["closed"][2]):
+        return
+    if kind == "result" and m["says"] in ("cancel", "failed"):  # "[RESULT] x: the vote has failed"
+        kind = "failed"
+    vote["closed"] = (kind, m, marked)
+
+
 def follow(mails: list[dict], pid: str) -> list[dict]:
     """Every release vote started in ``mails``, with its replies and the mail that closed it."""
     votes, thread, seen = [], {}, set()
     own = {w.rstrip("s") for w in re.findall(r"[a-z][a-z0-9]*", pid.lower())}
     for m in sorted(mails, key=lambda m: m["at"]):
-        if m["message"] and m["message"] in seen:  # the same mail on a second list
+        p = parse_subject(m["subject"])
+        if not p or (m["message"] and m["message"] in seen):  # the same mail on a second list
             continue
         seen.add(m["message"])
-        p = parse_subject(m["subject"])
         p["names"] = [n for n in p["names"] if n not in own]
-        in_thread = thread.get(m["parent"] or None)  # some mails have no message id
-        if not in_thread and p["reply"]:  # a reply whose thread is broken
-            in_thread = next((v for v in reversed(votes) if v["text"].lower() == p["text"].lower()), None)
-        if p["kind"] == "start" and not p["reply"] and p["release"]:
-            # A closed vote starts again, except that nobody votes twice on a candidate that has a result.
-            again = next(
-                (
-                    v
-                    for v in votes
-                    if v["text"].lower() == p["text"].lower()
-                    and (day(m["at"]) - day(v["at"])).days <= OPEN_DAYS
-                    and (not v["closed"] or (v["closed"][0] == "result" and p["rc"] is not None))
-                ),
-                None,
-            )
-            if not again:
-                again = {**p, "own": own, "at": m["at"], "mail": m, "replies": [], "closed": None}
-                votes.append(again)
-            if m["message"]:
-                thread[m["message"]] = again
+        vote = thread.get(m["parent"] or None)  # some mails have no message id
+        if not vote and p["reply"]:  # a reply whose thread is broken
+            vote = next((v for v in reversed(votes) if same_text(v, p)), None)
+        starts = p["kind"] == "start" and not p["reply"] and p["release"]
+        if starts:
+            vote = called_again(votes, m, p)
+            if not vote:
+                vote = {**p, "own": own, "at": m["at"], "mail": m, "replies": [], "closed": None}
+                votes.append(vote)
+        elif vote:
+            vote["replies"].append(m)
+        if vote and m["message"]:
+            thread[m["message"]] = vote
+        if starts:
             continue
-        if in_thread:
-            if m["message"]:
-                thread[m["message"]] = in_thread
-            in_thread["replies"].append(m)
-        kind = p["kind"]
-        if kind == "start":
-            # The person who called the vote closes it. Others count only when the
-            # whole mail was read, and it says that the vote passed or closed.
-            theirs = in_thread and m["sender"].lower() == in_thread["mail"]["sender"].lower()
-            kind = m["says"] if theirs or (in_thread and m.get("full") and m["says"] in ("result", "closed")) else None
-        if not kind:
-            continue
-        vote = in_thread
-        if not vote and not p["reply"] and (p["release"] or p["rc"] is not None):
-            # The newest one that fits. If it is closed already, this is a repeat, not mail for an older vote.
-            best = max(
-                ((same_release(v, p), v["at"], i) for i, v in enumerate(votes) if same_release(v, p)), default=None
-            )
-            vote = votes[best[2]] if best else None
-        marked = p["kind"] != "start"  # a mark in a subject counts more than words in a reply
-        if vote and (not vote["closed"] or (marked and not vote["closed"][2])):
-            if kind == "result" and m["says"] in ("cancel", "failed"):  # "[RESULT] x: the vote has failed"
-                kind = "failed"
-            vote["closed"] = (kind, m, marked)
+        # If the best match is closed already, this is a repeat, not mail for an older vote.
+        if (kind := says_about(vote, m, p)) and (vote := vote or best_match(votes, p)):
+            close(vote, kind, m, marked=p["kind"] != "start")
     return [v for v in votes if not v["closed"] or v["closed"][0] != "mistake"]
 
 
@@ -481,7 +519,7 @@ def cadence(dates: list[str], today: date) -> dict:
         if last is None or (d - last).days > SAME_RELEASE_DAYS:
             recent.append(d)
         last = d
-    gaps = [(b - a).days for a, b in zip(recent, recent[1:])]
+    gaps = [(b - a).days for a, b in pairwise(recent)]
     return {
         "from": (today - timedelta(days=round(GAP_YEARS * 365.25))).isoformat(),
         "releases": len(recent),
@@ -581,22 +619,18 @@ def votes_part(cache: dict, pid: str, released: list[tuple], catalog_date: date 
     }
 
 
-def files_part(cache: dict, pid: str, listed: list[tuple] | None, fetch, today: date) -> dict:
-    """The files of every current release. ``listed`` is [(component, version)] from
-    ATR's list of releases, or None if that could not be read."""
-    if listed is None:
-        if old := cache.get("files"):
-            return {**old, "status": "degraded"} if old["packages"] else old
-        return {"status": "missing", "detail": "the release catalog could not be read"}
-    known, checked, unread, failed = cache.get("releases", {}), {}, 0, 0
+def settled(old: dict | None, today: date) -> bool:
+    """True if the files of a release need no new look."""
+    if not old:
+        return False
+    age = (today - day(old["read"])).days
+    return age == 0 or (not any(old["problems"].values()) and age < RECHECK_DAYS)
 
-    def settled(key):
-        old = known.get(key)
-        age = old and (today - day(old["read"])).days
-        return old and (age == 0 or (not any(old["problems"].values()) and age < RECHECK_DAYS))
 
-    catalogs = {}  # one answer has every version of a component
-    for component in sorted({c for c, v in listed if not settled(f"{c}/{v}")}):
+def read_catalogs(components: set[str], pid: str, fetch) -> dict[str, dict]:
+    """Component -> version -> what ATR's catalog has. One answer has every version of a component."""
+    catalogs = {}
+    for component in sorted(components):
         try:
             doc = fetch(f"{ATR}api/catalog/project/{urllib.parse.quote(component)}")
             catalogs[component] = {v["version"]: v for v in doc["versions"]}
@@ -604,10 +638,17 @@ def files_part(cache: dict, pid: str, listed: list[tuple] | None, fetch, today: 
             print(f"  {pid} {component}: {e}", file=sys.stderr)
             if getattr(e, "code", None) == 404:  # ATR has no catalog for it
                 catalogs[component] = {}
+    return catalogs
+
+
+def check_listed(known: dict, pid: str, listed: list[tuple], fetch, today: date) -> tuple[dict, int, int]:
+    """(checked releases by name, how many were never read, how many could not be read now)."""
+    checked, unread, failed = {}, 0, 0
+    catalogs = read_catalogs({c for c, v in listed if not settled(known.get(f"{c}/{v}"), today)}, pid, fetch)
     for component, version in listed:
         key = f"{component}/{version}"
         old = known.get(key)
-        if settled(key):
+        if settled(old, today):
             checked[key] = old
         elif component not in catalogs:
             failed += 1
@@ -622,6 +663,17 @@ def files_part(cache: dict, pid: str, listed: list[tuple] | None, fetch, today: 
                 failed, unread = failed + 1, unread + 1
         else:
             unread += 1  # listed, but without a list of files
+    return checked, unread, failed
+
+
+def files_part(cache: dict, pid: str, listed: list[tuple] | None, fetch, today: date) -> dict:
+    """The files of every current release. ``listed`` is [(component, version)] from
+    ATR's list of releases, or None if that could not be read."""
+    if listed is None:
+        if old := cache.get("files"):
+            return {**old, "status": "degraded"} if old["packages"] else old
+        return {"status": "missing", "detail": "the release catalog could not be read"}
+    checked, unread, failed = check_listed(cache.get("releases", {}), pid, listed, fetch, today)
     cache["releases"] = checked
     current = {k: c for k, c in checked.items() if c["current"]}
     packages = sum(c["packages"] for c in current.values())
@@ -675,7 +727,7 @@ def update_project(
     """Refresh one project and write its file. ``releases`` is what atr_index() has for
     it, or None if ATR could not be read. ``catalog_date`` is how new that list is."""
     released = None if releases is None else releases["released"]
-    head = {"schema": SCHEMA, "module": "release-checks", "project": pid, "name": name}
+    head: dict = {"schema": SCHEMA, "module": "release-checks", "project": pid, "name": name}
     if pid in NO_RELEASES:
         doc = {
             **head,
@@ -686,9 +738,10 @@ def update_project(
         write_json(data_dir / f"{pid}.json", doc)
         return doc
     cache_path = data_dir / "_cache" / f"{pid}.json"
-    cache = read_json(cache_path) or {}
+    cache: dict = read_json(cache_path) or {}
     if cache.get("parser") != PARSER:
-        cache = {"parser": PARSER}
+        cache.clear()
+        cache["parser"] = PARSER
     if released is not None:
         cache["released"] = {
             "checked": today.isoformat(),
@@ -780,7 +833,7 @@ def atr_index(fetch, data_dir: Path, today: date) -> dict[str, dict]:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
     ap.add_argument(
         "--group", type=int, choices=(1, 2, 3), help="only projects on this reporting cycle: 1 is Jan, Apr, Jul, Oct"

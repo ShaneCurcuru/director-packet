@@ -25,6 +25,7 @@ import unittest
 import urllib.error
 from datetime import UTC, datetime
 from email.message import Message
+from itertools import pairwise
 from pathlib import Path
 
 ACCESS = Path(__file__).resolve().parents[1]
@@ -140,7 +141,8 @@ class Requests(unittest.TestCase):
     def test_waits_20_percent_longer_than_crawl_delay(self):
         s = Server({f"{W}/robots.txt": WWW, f"{W}/a": "a", f"{W}/b": "b"})
         a = s.access()
-        a.open(f"{W}/a"), a.open(f"{W}/b")
+        a.open(f"{W}/a")
+        a.open(f"{W}/b")
         self.assertEqual(s.gaps, [4.8, 4.8])
 
     def test_no_robots_file_means_no_rules(self):
@@ -151,14 +153,15 @@ class Requests(unittest.TestCase):
     def test_documented_limit(self):
         s = Server({f"{L}/a": "a", f"{L}/b": "b"})
         a = s.access(delays={"lists.apache.org": 7.2})
-        a.open(f"{L}/a"), a.open(f"{L}/b")
+        a.open(f"{L}/a")
+        a.open(f"{L}/b")
         self.assertEqual(s.gaps, [8.64, 8.64])
 
     def test_excluded_host_gets_no_other_request(self):
         s = Server({f"{W}/robots.txt": CLOSED, f"{W}/a": "a"})
         a = s.access()
         for _ in range(2):
-            with self.assertRaisesRegex(A.NotAllowed, "does not allow asf-test"):
+            with self.assertRaisesRegex(A.NotAllowedError, "does not allow asf-test"):
                 a.open(f"{W}/a")
         self.assertEqual(s.urls, [f"{W}/robots.txt"])
 
@@ -173,8 +176,9 @@ class Requests(unittest.TestCase):
                 s = Server({f"{host}/robots.txt": robots, f"{host}/a.json": "{}", f"{host}/b.json": "{}"})
                 a = s.access(respect_disallow=False)
                 try:
-                    a.open(f"{host}/a.json"), a.open(f"{host}/b.json")
-                except A.NotAllowed:
+                    a.open(f"{host}/a.json")
+                    a.open(f"{host}/b.json")
+                except A.NotAllowedError:
                     self.assertEqual((gap, robots), (1, (500, {})))  # elsewhere, unknown rules mean no
                 self.assertEqual(set(s.gaps), set() if len(s.asked) == 1 else {gap}, host)
 
@@ -186,29 +190,33 @@ class Requests(unittest.TestCase):
     def test_a_person_may_read_what_is_disallowed_but_waits(self):
         s = Server({f"{W}/robots.txt": CLOSED, f"{W}/a": "a", f"{W}/b": "b"})
         a = s.access(respect_disallow=False)
-        a.open(f"{W}/a"), a.open(f"{W}/b")
+        a.open(f"{W}/a")
+        a.open(f"{W}/b")
         self.assertEqual((s.urls[0], s.gaps), (f"{W}/robots.txt", [2.4, 2.4]))
 
     def test_a_person_does_not_change_the_rules_of_other_hosts(self):
         s = Server({"https://foo.example/robots.txt": CLOSED})
         for path in ("a", "a.json", "api/a"):
-            with self.assertRaises(A.NotAllowed):
+            with self.assertRaises(A.NotAllowedError):
                 s.access(respect_disallow=False).open(f"https://foo.example/{path}")
 
     def test_a_busy_host_is_left_alone_also_for_a_person(self):
         s = Server({f"{W}/robots.txt": (503, {"Retry-After": "7200"}), f"{W}/a.json": "{}"})
-        with self.assertRaisesRegex(A.NotAllowed, "left alone"):
+        with self.assertRaisesRegex(A.NotAllowedError, "left alone"):
             s.access(respect_disallow=False).open(f"{W}/a.json")
         self.assertEqual(s.urls, [f"{W}/robots.txt"])
 
     def test_data_for_programs_is_allowed_but_still_slow(self):
-        P = "https://projects.apache.org"
-        s = Server({f"{P}/robots.txt": CLOSED, f"{P}/a.json": "{}", f"{P}/b.json": "{}", f"{P}/c.html": "c"})
+        host = "https://projects.apache.org"
+        s = Server(
+            {f"{host}/robots.txt": CLOSED, f"{host}/a.json": "{}", f"{host}/b.json": "{}", f"{host}/c.html": "c"}
+        )
         a = s.access()
-        a.open(f"{P}/a.json"), a.open(f"{P}/b.json")
-        self.assertEqual((s.urls[0], s.gaps), (f"{P}/robots.txt", [2.4, 2.4]))
-        for url in (f"{P}/c.html", f"{P}/c.html?x=a.json"):
-            with self.assertRaises(A.NotAllowed):
+        a.open(f"{host}/a.json")
+        a.open(f"{host}/b.json")
+        self.assertEqual((s.urls[0], s.gaps), (f"{host}/robots.txt", [2.4, 2.4]))
+        for url in (f"{host}/c.html", f"{host}/c.html?x=a.json"):
+            with self.assertRaises(A.NotAllowedError):
                 a.open(url)
         s = Server({f"{L}/robots.txt": CLOSED, f"{L}/api/stats.lua?list=dev": "{}"})
         self.assertEqual(s.access().json(f"{L}/api/stats.lua?list=dev"), {})
@@ -217,13 +225,13 @@ class Requests(unittest.TestCase):
     def test_unreadable_robots_means_stay_away(self):
         for problem in ((500, {}), (403, {}), OSError("no route")):
             s = Server({f"{W}/robots.txt": problem, f"{W}/a": "a"})
-            with self.assertRaisesRegex(A.NotAllowed, "rules are not known"):
+            with self.assertRaisesRegex(A.NotAllowedError, "rules are not known"):
                 s.access().open(f"{W}/a")
             self.assertEqual(s.urls, [f"{W}/robots.txt"])
 
     def test_redirect_to_another_host_reads_its_robots_first(self):
         s = Server({f"{L}/a": (302, {"Location": f"{W}/b"}), f"{W}/robots.txt": CLOSED, f"{W}/b": "b"})
-        with self.assertRaises(A.NotAllowed):
+        with self.assertRaises(A.NotAllowedError):
             s.access().open(f"{L}/a")
         self.assertEqual(s.urls, [f"{L}/robots.txt", f"{L}/a", f"{W}/robots.txt"])
 
@@ -235,10 +243,10 @@ class Requests(unittest.TestCase):
         s = Server(
             {f"{L}/robots.txt": (301, {"Location": f"{W}/robots.txt"}), f"{W}/robots.txt": CLOSED, f"{L}/a": "a"}
         )
-        with self.assertRaises(A.NotAllowed):
+        with self.assertRaises(A.NotAllowedError):
             s.access().open(f"{L}/a")
         s = Server({f"{L}/robots.txt": (302, {"Location": f"{W}/home"}), f"{W}/home": "x"})
-        with self.assertRaisesRegex(A.NotAllowed, "rules are not known"):
+        with self.assertRaisesRegex(A.NotAllowedError, "rules are not known"):
             s.access().open(f"{L}/a")
         self.assertNotIn(f"{W}/home", s.urls)
 
@@ -261,7 +269,7 @@ class Requests(unittest.TestCase):
             s = Server({f"{L}/a": page})
             a = s.access()
             for _ in range(2):
-                with self.assertRaisesRegex(A.NotAllowed, "left alone"):
+                with self.assertRaisesRegex(A.NotAllowedError, "left alone"):
                     a.open(f"{L}/a")
             self.assertEqual(s.urls.count(f"{L}/a"), 3 if page[1]["Retry-After"] == "5" else 1)
 
@@ -281,9 +289,9 @@ class Requests(unittest.TestCase):
     def test_a_long_pause_also_holds_for_the_next_collector(self):
         with tempfile.TemporaryDirectory() as d:
             s = Server({f"{L}/a": [(429, {"Retry-After": "7200"}), "a"]})
-            with self.assertRaises(A.NotAllowed):
+            with self.assertRaises(A.NotAllowedError):
                 s.access(shared=Path(d)).open(f"{L}/a")
-            with self.assertRaisesRegex(A.NotAllowed, "pause of another 144 minutes"):
+            with self.assertRaisesRegex(A.NotAllowedError, "pause of another 144 minutes"):
                 s.access(shared=Path(d)).open(f"{L}/a")
             self.assertEqual(len(s.asked), 2)
             s.now += 7200 * 1.2
@@ -306,10 +314,13 @@ class Requests(unittest.TestCase):
                 threading.Thread(target=A.Access(AGENT, send=send, shared=Path(d)).open, args=(f"{L}/a",))
                 for _ in range(3)
             ]
-            [t.start() for t in runs], [t.join() for t in runs]
+            for t in runs:
+                t.start()
+            for t in runs:
+                t.join()
         times.sort()
         self.assertEqual(len(times), 6)
-        self.assertGreaterEqual(min(b[0] - a[1] for a, b in zip(times, times[1:])), 0.095)
+        self.assertGreaterEqual(min(b[0] - a[1] for a, b in pairwise(times)), 0.095)
 
 
 class Copies(unittest.TestCase):

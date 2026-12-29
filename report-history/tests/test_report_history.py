@@ -14,6 +14,9 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+# In a test, a result that is None is a failure like any other.
+# pyright: reportOptionalSubscript=false
+
 import json
 import sys
 import tempfile
@@ -94,7 +97,10 @@ class Parsing(unittest.TestCase):
         self.assertEqual(m["meetings"]["2025-07-16"]["actions"], ["@Kim: follow up about the Attic"])
 
     def test_decisions(self):
-        row = '<tr><td>2025-07-16</td><td><a href="2025/x.html#7B">Terminate</a></td><td>special order</td><td>tabled</td></tr>'
+        row = (
+            '<tr><td>2025-07-16</td><td><a href="2025/x.html#7B">Terminate</a></td>'
+            "<td>special order</td><td>tabled</td></tr>"
+        )
         d = R.parse_project(page(decisions=row))["decisions"]
         self.assertEqual((d[0]["decision"], d[0]["outcome"]), ("Terminate", "tabled"))
 
@@ -104,7 +110,8 @@ class Parsing(unittest.TestCase):
 
     def test_index(self):
         idx = (
-            '<h2 id="committees"></h2><a href="HTTP_Server.html">HTTP Server</a><a href="Lucene_Net.html">Lucene.Net</a>'
+            '<h2 id="committees"></h2><a href="HTTP_Server.html">HTTP Server</a>'
+            '<a href="Lucene_Net.html">Lucene.Net</a>'
             '<a href="X.html">Sponsor Relations</a><h2 id="podlings">'
         )
         self.assertEqual(sorted(R.parse_index(idx)), ["httpd", "lucenenet"])
@@ -112,7 +119,9 @@ class Parsing(unittest.TestCase):
     def test_similarity_ignores_generated_parts(self):
         long = " ".join(f"word{i}" for i in range(60))
         self.assertEqual(R.similarity(report(activity=long), report(activity=long, committer="x")), 1.0)
-        self.assertLess(R.similarity(report(activity=long), report(activity=long[::-1])), 0.5)
+        low = R.similarity(report(activity=long), report(activity=long[::-1]))
+        assert low is not None
+        self.assertLess(low, 0.5)
         self.assertIsNone(R.similarity(report(), report()))
 
 
@@ -225,6 +234,7 @@ class Cache(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
+        self.sent: str | None = None
         self.addCleanup(self.tmp.cleanup)
 
     def run_with(self, reply):

@@ -76,7 +76,7 @@ SHARED = Path(tempfile.gettempdir()) / "asf-access"
 Answer = namedtuple("Answer", "url status headers body")
 
 
-class NotAllowed(OSError):
+class NotAllowedError(OSError):
     """robots.txt excludes us, or its rules are not known, or the host asked us to stay away."""
 
 
@@ -84,7 +84,8 @@ def add_robots_option(parser) -> None:
     parser.add_argument(
         "--respect-disallow",
         action="store_true",
-        help="leave out what robots.txt disallows on apache.org. Use it when no person started this run, and while developing",
+        help="leave out what robots.txt disallows on apache.org. "
+        "Use it when no person started this run, and while developing",
     )
 
 
@@ -211,7 +212,7 @@ class Access:
         self.held = {}  # host -> its open file, locked during a request
 
     def open(self, url: str, headers: dict | None = None) -> Answer:
-        """Ask for ``url``. Raises NotAllowed, HTTPError (also for 304) or another OSError."""
+        """Ask for ``url``. Raises NotAllowedError, HTTPError (also for 304) or another OSError."""
         for _ in range(REDIRECTS + 1):
             self.check(url)
             try:
@@ -227,21 +228,21 @@ class Access:
         return json.loads(self.open(url).body)
 
     def check(self, url: str) -> None:
-        """Read the host's robots.txt if that was not done yet. Raise NotAllowed if we may not ask for ``url``."""
+        """Read the host's robots.txt if that was not done yet. Raise NotAllowedError if we may not ask for ``url``."""
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https"):
-            raise NotAllowed(f"not a web address: {url}")
+            raise NotAllowedError(f"not a web address: {url}")
         if parts.netloc not in self.robots:
             self.robots[parts.netloc] = self._read_robots(parts.scheme, parts.netloc)
         if parts.netloc in self.away:
-            raise NotAllowed(self.away[parts.netloc])
+            raise NotAllowedError(self.away[parts.netloc])
         if is_data(url) or (is_apache(url) and not self.respect_disallow):
             return
         found = self.robots[parts.netloc]
         if isinstance(found, str):
-            raise NotAllowed(found)
+            raise NotAllowedError(found)
         if not is_allowed(found["rules"], url):
-            raise NotAllowed(
+            raise NotAllowedError(
                 f"{parts.netloc}/robots.txt does not allow {self.agent.split('/')[0]} to read {parts.path or '/'}"
             )
 
@@ -261,7 +262,7 @@ class Access:
         if wait > LONGEST_WAIT * LONGER:
             self._release(host)
             self.away[host] = f"{host} asked for a pause of another {wait / 60:.0f} minutes"
-            raise NotAllowed(self.away[host])
+            raise NotAllowedError(self.away[host])
         if wait > 0:
             self.sleep(wait)
 
@@ -293,7 +294,7 @@ class Access:
             try:
                 answer = self._ask(url, {})
                 return parse_robots(answer.body.decode("utf-8", "replace"), self.agent)
-            except NotAllowed as e:
+            except NotAllowedError as e:
                 return str(e)
             except urllib.error.HTTPError as e:
                 if target := e.headers.get("Location") if 300 <= e.code < 400 else None:
@@ -334,6 +335,7 @@ class Access:
                 self.away[host] = (
                     f"{host} is busy (HTTP {e.code}) and asked for a pause, so it is left alone for this run"
                 )
-                raise NotAllowed(self.away[host]) from e
+                raise NotAllowedError(self.away[host]) from e
             finally:
                 self.done(host, wait)
+        raise AssertionError("the last try returns or raises")

@@ -14,12 +14,16 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+# In a test, a result that is None is a failure like any other.
+# pyright: reportOptionalSubscript=false
+
 import json
 import sys
 import tempfile
 import unittest
 import urllib.error
 from datetime import UTC, date, datetime
+from email.message import Message
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
@@ -601,7 +605,7 @@ class Votes(unittest.TestCase):
     def test_tool_lists_and_private_mail_are_left_out(self):
         self.assertIsNone(R.digest(mail("2026-12-20", "[VOTE] Release Foo 1.0.0", lst="jira")))
         self.assertIsNone(R.digest({**mail("2026-12-20", "[VOTE] Release Foo 1.0.0"), "private": True}))
-        self.assertNotIn("body", R.digest(mail("2026-12-20", "[VOTE] Release Foo 1.0.0")))
+        self.assertNotIn("body", R.digest(mail("2026-12-20", "[VOTE] Release Foo 1.0.0")) or {"body": ""})
 
 
 class Gaps(unittest.TestCase):
@@ -742,7 +746,7 @@ class Projects(unittest.TestCase):
         def web(url):
             if "stats.lua" in url:
                 return {"emails": {}, "hits": 0}
-            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+            raise urllib.error.HTTPError(url, 404, "Not Found", Message(), None)
 
         with tempfile.TemporaryDirectory() as d:
             doc = R.update_project("foo", "Foo", listed([]), Path(d), web, TODAY, TODAY)
@@ -837,15 +841,18 @@ class AtrIndex(unittest.TestCase):
         self.dir, self.asked = Path(tmp.name), []
         self.addCleanup(setattr, R, "ATR_ROWS", R.ATR_ROWS)
         R.ATR_ROWS = 2
-        row = lambda p, v, d, archived=False, resolved=None, thread=None: {
-            "key": f"{p}-{v}",
-            "project_key": p,
-            "version": v,
-            "released": f"{d}T00:00:00Z",
-            "is_archived": archived,
-            "vote_resolved": resolved,
-            "vote_thread_url": thread,
-        }
+
+        def row(p, v, d, archived=False, resolved=None, thread=None):
+            return {
+                "key": f"{p}-{v}",
+                "project_key": p,
+                "version": v,
+                "released": f"{d}T00:00:00Z",
+                "is_archived": archived,
+                "vote_resolved": resolved,
+                "vote_thread_url": thread,
+            }
+
         self.thread = "https://lists.apache.org/thread/g2p7trpwxc5sf0m4fqbzv6j4yyolq0gm"
         self.rows = [
             row("logging-flume-http", "2.0.0", "2026-12-25", False, "2026-12-25T21:17:49.395612Z", self.thread),
@@ -892,7 +899,7 @@ class AtrIndex(unittest.TestCase):
 
     def test_a_vote_that_ended_in_atr_has_a_result(self):
         m = mail("2026-12-01", "[VOTE] Release Foo 3.0 RC1", "abc")
-        source = R.thread_url(R.digest(m))
+        source = R.thread_url(R.digest(m) or {})
         plain = votes([m], [("foo", "3.0", "2026-12-05", None, None)])[0]
         self.assertEqual(plain["state"], "published")
         got = votes([m], [("foo", "3.0", "2026-12-05", "2026-12-04", source)])[0]

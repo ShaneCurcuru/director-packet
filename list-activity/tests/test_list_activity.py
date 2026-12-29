@@ -14,7 +14,9 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
-import json
+# In a test, a result that is None is a failure like any other.
+# pyright: reportOptionalSubscript=false
+
 import sys
 import tempfile
 import unittest
@@ -115,13 +117,9 @@ class Topics(unittest.TestCase):
 
 class Cached(unittest.TestCase):
     def test_new_rules_move_old_mail(self):
-        mail = lambda name, subject: {
-            "at": "2026-12-01T10:00",
-            "name": name,
-            "subject": subject,
-            "id": "x",
-            "list": "dev",
-        }
+        def mail(name, subject):
+            return {"at": "2026-12-01T10:00", "name": name, "subject": subject, "id": "x", "list": "dev"}
+
         cache = {
             "domain": "foo.apache.org",
             "checked": "2026-12-26",

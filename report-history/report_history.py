@@ -49,6 +49,7 @@ import tomllib
 import urllib.error
 from datetime import UTC, date, datetime
 from functools import cache as once
+from itertools import pairwise
 from pathlib import Path
 
 from asf_access import Access, add_robots_option
@@ -309,10 +310,12 @@ _DATE = (
 def _iso(words: str) -> str | None:
     if re.fullmatch(r"\d{4}-\d\d-\d\d", words):
         return words
-    month = MONTHS[re.search(r"[A-Za-z]{3}(?=[a-z.]* ?\d|[a-z.]*,? )", words)[0].lower()]
-    day = int(re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\b", words)[1])
+    month = re.search(r"[A-Za-z]{3}(?=[a-z.]* ?\d|[a-z.]*,? )", words)
+    day = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\b", words)
+    if not month or not day:  # not possible for text that _DATE found
+        return None
     try:
-        return date(int(words[-4:]), month, day).isoformat()
+        return date(int(words[-4:]), MONTHS[month[0].lower()], int(day[1])).isoformat()
     except ValueError:
         return None
 
@@ -330,7 +333,9 @@ def stated_release(text: str, meeting: str) -> dict | None:
             re.findall(rf"((?:\S+ ){{0,4}}\S*\d\S*) (?:was|were|got) released (?:on )?{_DATE}", s, re.I)
             + re.findall(rf"\breleased ((?:\S+ ){{0,4}}\S*\d\S*) on {_DATE}", s, re.I)
             + re.findall(
-                rf"((?:[A-Za-z][\w/-]* ){{0,4}}\S*\d+\.\d\S*?)[\"'`:,;)]*(?: ?[(\u2013\u2014:-]| was| released| on| -){{1,3}} ?(?:on )?{_DATE}",
+                rf"((?:[A-Za-z][\w/-]* ){{0,4}}\S*\d+\.\d\S*?)"
+                r"[\"'`:,;)]*"
+                rf"(?: ?[(\u2013\u2014:-]| was| released| on| -){{1,3}} ?(?:on )?{_DATE}",
                 s,
                 re.I,
             )
@@ -493,7 +498,7 @@ def build_output(pid: str, name: str, page_url: str, cache: dict, status: str, t
     )
     reports = [m for m in keep if m["kind"] == "report"]
     alike = {}
-    for newer, older in zip(reports, reports[1:]):
+    for newer, older in pairwise(reports):
         score = similarity(newer["text"], older["text"])
         if score is not None:
             alike[newer["date"]] = {"to": older["date"], "ratio": score}
@@ -582,8 +587,8 @@ def fetcher(access: Access):
 def update_project(pid: str, entry: dict, data_dir: Path, fetch, today: date) -> dict | None:
     """Refresh one project and write its file. Returns the document, or None."""
     cache_path = data_dir / "_cache" / f"{pid}.json"
-    cache = read_json(cache_path)
-    usable = bool(cache) and cache.get("parser") == PARSER
+    cache = read_json(cache_path) or {}
+    usable = cache.get("parser") == PARSER
     url = BASE + entry["href"]
     status = "ok"
     try:
@@ -625,7 +630,7 @@ def rebuild(data_dir: Path, today: date) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
     add_cache_option(ap)
     add_robots_option(ap)

@@ -30,8 +30,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import site_links as s  # noqa: E402
-from asf_access import Answer  # noqa: E402
+import site_links as s
+from asf_access import Answer
 
 TODAY = date(2026, 12, 26)
 GOOD = {
@@ -302,8 +302,10 @@ class Browser(unittest.TestCase):
     def setUp(self):
         self.asked = []
         pages = {
-            "/": f'<div id=a></div><script src="{SITE}/app.js"></script><link rel=stylesheet href=/x.css><img src=/x.png>',
-            "/app.js": f'document.getElementById("a").innerHTML = "<a href={SITE}/security>Security</a><a href=/b>B</a>"',
+            "/": f'<div id=a></div><script src="{SITE}/app.js"></script>'
+            "<link rel=stylesheet href=/x.css><img src=/x.png>",
+            "/app.js": f'document.getElementById("a").innerHTML = '
+            f'"<a href={SITE}/security>Security</a><a href=/b>B</a>"',
         }
 
         def send(url, headers, timeout):

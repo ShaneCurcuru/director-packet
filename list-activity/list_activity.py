@@ -93,7 +93,8 @@ TOOL_SUBJECTS = [  # (kind, pattern): mail a tool sends in a person's name
     (
         "builds",
         re.compile(
-            r"^(?:buildbot retry |build (?:failed|failure|success)|buildbot (?:failure|success)|jenkins build|\[?build[ -]stats)|"
+            r"^(?:buildbot retry |build (?:failed|failure|success)|buildbot (?:failure|success)|"
+            r"jenkins build|\[?build[ -]stats)|"
             r"^iam policy non-compliance",
             re.I,
         ),
@@ -381,6 +382,20 @@ def fetch_month(fetch, list_name: str, domain: str, ym: str) -> tuple[dict, dict
     return digest_month(emails, list_name), doc["active_months"] or {}
 
 
+def read_months(cache: dict, fetch, name: str, domain: str, today: date) -> None:
+    """Read this month of one list again, and the earlier months that are not final in the cache."""
+    newest, *earlier = months_back(today, MONTHS)
+    cache["months"][f"{name}|{newest}"], active = fetch_month(fetch, name, domain, newest)
+    for ym in earlier:
+        key = f"{name}|{ym}"
+        if key in cache["final"]:
+            continue
+        if active.get(ym):
+            cache["months"][key] = fetch_month(fetch, name, domain, ym)[0]
+        if is_final(ym, today):
+            cache["final"].append(key)
+
+
 def update_project(pid: str, committee: dict, archive: dict, data_dir: Path, fetch, today: date) -> dict | None:
     """Refresh one project and write its file. Returns the document, or None."""
     cache_path = data_dir / "_cache" / f"{pid}.json"
@@ -393,18 +408,8 @@ def update_project(pid: str, committee: dict, archive: dict, data_dir: Path, fet
         names = [n for n in archive.get(domain, {}) if not NOT_DISCUSSION.search(n)]
         if not names:
             raise ValueError(f"no public discussion list at {domain}")
-        window = months_back(today, MONTHS)
         for name in sorted(names):
-            now, active = fetch_month(fetch, name, domain, window[0])
-            cache["months"][f"{name}|{window[0]}"] = now
-            for ym in window[1:]:
-                key = f"{name}|{ym}"
-                if key in cache["final"]:
-                    continue
-                if active.get(ym):
-                    cache["months"][key] = fetch_month(fetch, name, domain, ym)[0]
-                if is_final(ym, today):
-                    cache["final"].append(key)
+            read_months(cache, fetch, name, domain, today)
         cache["checked"] = today.isoformat()
     except (OSError, ValueError) as e:
         print(f"  {pid}: {e}", file=sys.stderr)
@@ -432,7 +437,7 @@ def rebuild(data_dir: Path, committees: dict, today: date) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
     ap.add_argument(
         "--group", type=int, choices=(1, 2, 3), help="only projects on this reporting cycle: 1 is Jan, Apr, Jul, Oct"

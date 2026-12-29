@@ -32,7 +32,7 @@ def appointed(day, name):
     return {"date": day, "action": f"Appointed {name}", "source": f"m/{day}"}
 
 
-def decision(day, text, outcome="approved", source="m/x"):
+def decision(day, text, outcome="approved", source: str | None = "m/x"):
     return {"date": day, "decision": text, "outcome": outcome, "source": source}
 
 
@@ -172,8 +172,11 @@ class Chair(unittest.TestCase):
             self.assertEqual(R.compare_chair(h, names)["result"], want)
 
 
-PAGE = """<h2 id="appointments">A</h2><table><tr><td>2015-01-21</td><td><a href="2015/m.html#s">Appointed Bo Ek</a></td><td>board</td></tr></table>
-<h2 id="decisions">D</h2><table><tr><td>2015-01-21</td><td><a href="2015/m.html#s">Establish the Apache Foo Project</a></td><td>x</td><td>approved</td></tr></table>
+PAGE = """<h2 id="appointments">A</h2><table>
+<tr><td>2015-01-21</td><td><a href="2015/m.html#s">Appointed Bo Ek</a></td><td>board</td></tr></table>
+<h2 id="decisions">D</h2><table>
+<tr><td>2015-01-21</td><td><a href="2015/m.html#s">Establish the Apache Foo Project</a></td>
+<td>x</td><td>approved</td></tr></table>
 <h2 id="reports">R</h2>
 <h3 id="2026-11-18"><a href="2026/b.html#a">2026-11-18</a> &mdash; Bo Ek<a class="headerlink"></a></h3>
 <pre>There are currently 9 committers and 5 PMC
@@ -182,7 +185,8 @@ members in this project.
   2026-10-01
 - Oscar van Holthe - Kind was added as committer on 2024-08-27
 - No new committers. Last addition was Ann B. Cole on 2024-04-21.</pre>
-<h3 id="2014-10-15"><a href="2014/b.html#a">2014-10-15</a> &mdash; in the Incubator's report<a class="headerlink"></a></h3>
+<h3 id="2014-10-15"><a href="2014/b.html#a">2014-10-15</a>
+ &mdash; in the Incubator's report<a class="headerlink"></a></h3>
 <pre>podling</pre>"""
 
 
@@ -270,15 +274,16 @@ class People(unittest.TestCase):
         )
 
 
-INFO = lambda pmc: {
-    "last_updated": "2026-12-26 13:14:31 UTC",
-    "committees": {
-        "foo": {
-            "chair": {"bo": {"name": "Bo Ek"}},
-            "roster": {i: {"name": i.title(), "date": "2020-01-01"} for i in pmc},
-        }
-    },
-}
+def info(pmc):
+    return {
+        "last_updated": "2026-12-26 13:14:31 UTC",
+        "committees": {
+            "foo": {
+                "chair": {"bo": {"name": "Bo Ek"}},
+                "roster": {i: {"name": i.title(), "date": "2020-01-01"} for i in pmc},
+            }
+        },
+    }
 
 
 class Runs(unittest.TestCase):
@@ -292,7 +297,7 @@ class Runs(unittest.TestCase):
         if url in self.broken:
             raise OSError("no route")
         if url == R.COMMITTEE_INFO:
-            return 200, json.dumps(INFO(self.pmc)), None
+            return 200, json.dumps(info(self.pmc)), None
         if url == R.LDAP_PROJECTS:
             return 200, json.dumps({"projects": {"foo": {"members": self.pmc}}}), None
         if url == R.LDAP_PEOPLE:
@@ -359,7 +364,7 @@ class Runs(unittest.TestCase):
 
     def test_roster_files_from_a_folder(self):
         for name, doc in [
-            ("committee-info", INFO(["bo"])),
+            ("committee-info", info(["bo"])),
             ("public_ldap_projects", {"projects": {"foo": {"members": ["bo"]}}}),
             ("public_ldap_people", {"people": {"bo": {"name": "Bo Ek"}}}),
         ]:

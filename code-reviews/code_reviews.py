@@ -45,10 +45,13 @@ import urllib.request
 from calendar import monthrange
 from collections import Counter
 from datetime import UTC, date, datetime
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from asf_access import Access, add_robots_option
 from cache_folder import add_cache_option, cache_folder
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 METRICS = "https://projects.apache.org/metrics/data/"
 GRAPHQL = "https://api.github.com/graphql"
@@ -195,6 +198,17 @@ def fetch_month(ask, org: str, repo: str, ym: str) -> dict:
         after = page["pageInfo"]["endCursor"]
 
 
+def read_months(cache: dict, ask, today: date) -> None:
+    """Fill the cache with the months it does not have yet."""
+    for repo in cache["repos"][:MAX_REPOS]:
+        for ym in full_months(today):
+            key = f"{repo}|{ym}"
+            have = cache["months"].get(key)
+            # Read again if an earlier run stopped at a lower limit.
+            if not have or have["merged_read"] < min(have["merged"], MAX_PULLS):
+                cache["months"][key] = fetch_month(ask, cache["org"], repo, ym)
+
+
 def update_project(pid: str, data_dir: Path, get, ask, today: date) -> dict | None:
     """Refresh one project and write its file. Returns the document, or None."""
     cache_path = data_dir / "_cache" / f"{pid}.json"
@@ -209,13 +223,7 @@ def update_project(pid: str, data_dir: Path, get, ask, today: date) -> dict | No
         cache["org"], cache["repos"] = metrics.get("org") or "apache", busiest_repos(metrics)
         if not cache["repos"]:
             raise LookupError("no repository with commits in the past 12 months")
-        for repo in cache["repos"][:MAX_REPOS]:
-            for ym in full_months(today):
-                key = f"{repo}|{ym}"
-                have = cache["months"].get(key)
-                # Read again if an earlier run stopped at a lower limit.
-                if not have or have["merged_read"] < min(have["merged"], MAX_PULLS):
-                    cache["months"][key] = fetch_month(ask, cache["org"], repo, ym)
+        read_months(cache, ask, today)
         cache["checked"] = today.isoformat()
     except LookupError as e:
         doc = {
@@ -244,7 +252,7 @@ def update_project(pid: str, data_dir: Path, get, ask, today: date) -> dict | No
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
     ap.add_argument(
         "--group", type=int, choices=(1, 2, 3), help="only projects on this reporting cycle: 1 is Jan, Apr, Jul, Oct"

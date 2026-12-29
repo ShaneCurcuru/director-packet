@@ -276,7 +276,7 @@ def relay(site: str, access: Access):
                 )
             except HTTPError as e:
                 self.reply(e.code, "text/plain", b"")
-            except OSError as e:  # NotAllowed too
+            except OSError as e:  # NotAllowedError too
                 self.reply(502, "text/plain", str(e).encode())
 
         def reply(self, code, kind, body):
@@ -286,7 +286,7 @@ def relay(site: str, access: Access):
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
     turn = threading.Lock()
@@ -346,8 +346,8 @@ def load_scan(data_dir: Path, fetch) -> tuple[dict, str | None]:
     old = read_json(path)
     try:
         got = fetch(SCAN, old and old["etag"])
-        if got is None:
-            return old, None
+        if got is None:  # only possible when there is an old copy to compare with
+            return old or {}, None
         fields = ["uri", "errors", *(x["id"] for x in policy())]
         sites = json.loads(got.text)
         for name, entry in sites.items():
@@ -444,7 +444,7 @@ def update(names: dict, data_dir: Path, fetch, today: date, render=None) -> dict
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
     ap.add_argument("--browser", metavar="PATH", help="Chrome or Chromium, to read homepages that a script builds")
     add_cache_option(ap)
@@ -455,7 +455,7 @@ def main(argv=None) -> int:
         USER_AGENT, respect_disallow=args.respect_disallow
     )  # reads robots.txt first, and waits between requests
     fetch = fetcher(access)
-    names = {c["id"]: c.get("name", c["id"]) for c in json.loads(fetch(COMMITTEES).text)}
+    names = {c["id"]: c.get("name", c["id"]) for c in access.json(COMMITTEES)}
     unknown = [p for p in args.project or [] if p not in names]
     if unknown:
         print(f"not in the committee list: {', '.join(unknown)}", file=sys.stderr)

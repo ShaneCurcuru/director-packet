@@ -14,6 +14,9 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+# In a test, a result that is None is a failure like any other.
+# pyright: reportOptionalSubscript=false
+
 import json
 import sys
 import tempfile
@@ -109,7 +112,7 @@ class Update(unittest.TestCase):
         self.metrics = {"vcs": "svn"}
         doc = self.run_with([])
         self.assertEqual(doc["status"], "missing")
-        self.assertNotIn("reviewers", doc)
+        self.assertNotIn("reviewers", doc or {"reviewers": 0})
 
     def test_reading_stops_at_the_cap(self):
         def ask(q, after):

@@ -58,9 +58,9 @@ class Folder(unittest.TestCase):
             self.assertEqual(C.cache_root(self.top / "given", top=self.top), self.top / "given")
 
     def test_each_module_has_a_folder_that_git_ignores(self):
-        for _ in range(2):
-            with contextlib.redirect_stderr(io.StringIO()):
-                folder = C.cache_folder("list-activity", top=self.top)
+        with contextlib.redirect_stderr(io.StringIO()):
+            folder = C.cache_folder("list-activity", top=self.top)
+            self.assertEqual(C.cache_folder("list-activity", top=self.top), folder)
         self.assertEqual(folder, self.top / "cache/list-activity")
         self.assertEqual((folder / ".gitignore").read_text(), "*\n")
 
