@@ -51,3 +51,15 @@ test("reasons", () => {
   ]);
   assert.deepEqual(dueFor("2027-03", committees, null).map((d) => d.id), ["iotdb", "incubator", "future"]);
 });
+
+test("refreshing one project keeps the missed reports of the others", () => {
+  const committees = ["kafka", "samza", "tika"].map((id) => ({ id, reporting: 2, established: "2010-01" }));
+  const row = (date, kind, checked) => ({ last_meeting: { date, kind }, ...(checked ? { checked } : {}) });
+  const missed = (projects) => dueFor("2027-01", committees, { projects }).filter((d) => d.reasons.includes("missed")).map((d) => d.id);
+  for (const before of ["2026-12-24", undefined]) { // undefined: written before rows had a date
+    const samza = row("2026-11-18", "missing", before), tika = row("2026-09-16", "missing", before);
+    assert.deepEqual(missed({ kafka: row("2026-11-18", "report", before), samza, tika }), ["samza"]);
+    assert.deepEqual(missed({ kafka: row("2026-12-16", "report", "2027-01-05"), samza, tika }), ["samza"]);
+  }
+  assert.deepEqual(missed({ kafka: row("2026-12-16", "report", "2027-01-05"), samza: row("2026-11-18", "missing", "2027-01-05") }), []);
+});

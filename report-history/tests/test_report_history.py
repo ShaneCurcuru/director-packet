@@ -277,5 +277,19 @@ class Cache(unittest.TestCase):
         self.assertEqual(len(json.loads((self.dir / "_cache/foo.json").read_text())["meetings"]), 2)
 
 
+class Summary(unittest.TestCase):
+    def test_a_row_says_when_the_project_was_last_read(self):
+        def fetch(url, etag=None):
+            if self.offline:
+                raise OSError("no route")
+            return 200, page(("2026-11-18", "No report was submitted.")), "x"
+
+        with tempfile.TemporaryDirectory() as d:
+            for self.offline, today in ((False, TODAY), (True, date(2027, 1, 24))):
+                doc = R.update_project("foo", ENTRY, Path(d), fetch, today)
+                assert doc
+                self.assertEqual(R.summary_row(doc)["checked"], "2026-12-24")
+
+
 if __name__ == "__main__":
     unittest.main()

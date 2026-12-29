@@ -542,6 +542,7 @@ def summary_row(doc: dict) -> dict:
     return {
         "name": doc["name"],
         "status": doc["status"],
+        "checked": doc["checked"],
         "last_meeting": {k: doc["meetings"][0][k] for k in ("date", "kind")} if doc["meetings"] else None,
         "last_report": last["date"] if last else None,
         "state": last.get("state") if last else None,

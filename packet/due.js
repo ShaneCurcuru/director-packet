@@ -33,11 +33,21 @@ export function upcomingMonths(today, n = 3) {
 }
 
 /**
+ * The newest published meeting when a project was last read. One project can be refreshed
+ * alone, so a newer meeting in its row says nothing about projects that were read before.
+ */
+function newestMeeting({ projects }, id) {
+  const read = (row) => row.checked ?? ""; // rows from before 2026-12-29 have no date
+  return Object.values(projects).filter((row) => row.last_meeting && read(row) <= read(projects[id]))
+    .map((row) => row.last_meeting.date).sort().at(-1);
+}
+
+/**
  * Projects expected at a meeting, each with its reasons:
  *   quarterly  the committee's reporting cycle (1 = Jan, Apr, Jul, Oct ...)
  *   monthly    no cycle in the data, such as the Incubator
  *   new        established in the past three months, so reports monthly
- *   missed     had no report at the latest published meeting
+ *   missed     had no report at the newest published meeting when it was last read
  * "missed" is a lead, not a fact: minutes are published a month late, so a
  * later report may already be in.
  */
@@ -51,7 +61,7 @@ export function dueFor(month, committees, reportIndex) {
     else if ((index(month) % 3) + 1 === c.reporting) reasons.push("quarterly");
     if (age !== null && age <= 3) reasons.push("new");
     const last = reportIndex?.projects?.[c.id]?.last_meeting;
-    if (last?.kind === "missing" && last.date === reportIndex.latest_meeting) reasons.push("missed");
+    if (last?.kind === "missing" && last.date === newestMeeting(reportIndex, c.id)) reasons.push("missed");
     if (reasons.length) out.push({ id: c.id, reasons });
   }
   return out;

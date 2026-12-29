@@ -54,7 +54,8 @@ unchanged page is not sent again, but the wait of 4.8 seconds between pages stay
 | `changes` | Sentences in the newest report that are not in the one before it |
 | `decisions`, `appointments` | Resolutions about the project, of any age |
 
-`cache/report-history/index.json` has one summary row per project.
+`cache/report-history/index.json` has one summary row per project. Its `checked` is the day that
+project was last read, because a run can cover one project only.
 
 ## Rules
 
