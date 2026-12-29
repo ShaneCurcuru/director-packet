@@ -26,7 +26,9 @@ A plain web server would do, except for two things:
     asks for them, one at a time through asf_access.py, and keeps them in the cache as
     /cache/metrics/. It asks for each file once every time it is started.
 
-Only this computer can reach the pages. Standard library only.
+Only the packet's own pages on this computer get an answer. A website that is open in the same
+browser does not, whatever name it uses for this computer. Of the disk, only the folders that
+the pages use can be read: see PAGES and CACHED. Standard library only.
 """
 
 import argparse
@@ -49,6 +51,10 @@ METRICS = "https://projects.apache.org/metrics/data/"
 FILES = re.compile(r"_cache/(?:committees|releases)\.json|[a-z0-9-]+(?:_git)?\.json")
 FIRST = ("_cache/committees.json", "_cache/releases.json")  # every page needs these
 USER_AGENT = "asf-director-packet/0.1"
+COLLECTED = {"report-history", "roster-changes", "list-activity", "release-checks", "site-links", "code-reviews"}
+PAGES = {"packet", "questions", "settings", *COLLECTED}  # folders of the packet: the pages also show code
+CACHED = {"metrics", *COLLECTED}  # folders of the cache
+HOSTS = {"localhost", "127.0.0.1"}
 
 
 class Metrics:
@@ -99,11 +105,31 @@ class Handler(SimpleHTTPRequestHandler):
         self.root, self.metrics = root, metrics
         super().__init__(*args, directory=str(TOP), **kwargs)
 
+    def inside(self, path) -> tuple[str, ...]:
+        """The parts of a path below the packet's top folder, without any ".."."""
+        return Path(super().translate_path(path)).relative_to(TOP).parts
+
     def translate_path(self, path):
-        inside = Path(super().translate_path(path)).relative_to(TOP).parts  # without any ".."
+        inside = self.inside(path)
         return str(self.root.joinpath(*inside[1:]) if inside[:1] == ("cache",) else TOP.joinpath(*inside))
 
+    def is_ours(self, folder: str) -> bool:
+        """Whether a request comes from our own pages, or from a person who opens one of them."""
+        # A website can give its own name the address of this computer. Its requests then have that name.
+        if (self.headers.get("Host") or "").split(":")[0].lower() not in HOSTS:
+            return False
+        if self.headers.get("Sec-Fetch-Site", "none") in ("same-origin", "none"):  # programs do not send it
+            return True
+        return folder == "packet" and self.headers.get("Sec-Fetch-Dest") == "document"  # a link to a page
+
     def send_head(self):
+        folder, *rest = self.inside(self.path) or ("",)
+        if not self.is_ours(folder):
+            self.send_error(403)
+            return None
+        if folder not in PAGES and not (folder == "cache" and rest and rest[0] in CACHED):
+            self.send_error(404)
+            return None
         name = self.path.split("?")[0].split("#")[0].removeprefix("/cache/metrics/")
         if name != self.path and FILES.fullmatch(name):
             why = self.metrics.refresh(name)

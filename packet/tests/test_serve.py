@@ -62,13 +62,14 @@ class Serve(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.base = f"http://127.0.0.1:{server.server_port}"
 
-    def get(self, path):
+    def get(self, path, **headers):
+        request = urllib.request.Request(self.base + path, headers={k.replace("_", "-"): v for k, v in headers.items()})
         with contextlib.redirect_stderr(io.StringIO()):
-            return urllib.request.urlopen(self.base + path)
+            return urllib.request.urlopen(request)
 
-    def code(self, path):
+    def code(self, path, **headers):
         with self.assertRaises(HTTPError) as e:
-            self.get(path)
+            self.get(path, **headers)
         return e.exception.code
 
     def test_pages_and_the_cache_wherever_it_is(self):
@@ -89,6 +90,41 @@ class Serve(unittest.TestCase):
             "/settings/",
         ):
             self.assertEqual(self.code(path), 404, path)
+
+    def test_only_folders_that_the_pages_use_are_shown(self):
+        for folder in ("report-history", "photos"):
+            (self.root / folder).mkdir(parents=True)
+            (self.root / folder / "foo.json").write_text("{}")
+        (self.root / "foo.json").write_text("{}")
+        for path in ("/packet/", "/questions/questions.js", "/site-links/links.toml", "/cache/report-history/foo.json"):
+            self.assertEqual(self.get(path).status, 200, path)
+        for path in (
+            "/.git/HEAD",
+            "/README.md",
+            "/packet/../.git/HEAD",
+            "/cache/photos/foo.json",
+            "/cache/foo.json",
+            "/",
+        ):
+            self.assertEqual(self.code(path), 404, path)
+
+    def test_other_websites_get_no_answer(self):
+        page, data = "/packet/index.html", "/cache/metrics/foo.json"
+        for host in ("evil.example", "evil.example:8000", "localhost.evil.example", "127.0.0.1.evil.example:8000"):
+            self.assertEqual(self.code(page, Host=host), 403, host)
+        for site in ("cross-site", "same-site"):
+            self.assertEqual(self.code(data, Sec_Fetch_Site=site), 403)
+            self.assertEqual(self.code(data, Sec_Fetch_Site=site, Sec_Fetch_Dest="document"), 403)
+            self.assertEqual(self.code(page, Sec_Fetch_Site=site, Sec_Fetch_Dest="iframe"), 403)
+        self.assertEqual(self.asked, [])
+
+    def test_our_pages_and_links_to_them_get_an_answer(self):
+        page, data = "/packet/index.html", "/cache/metrics/foo.json"
+        for host in ("localhost:8000", "LOCALHOST", "127.0.0.1:8000"):
+            self.assertEqual(self.get(page, Host=host).status, 200, host)
+        for site in ("same-origin", "none"):
+            self.assertEqual(self.get(data, Sec_Fetch_Site=site).status, 200)
+        self.assertEqual(self.get(page, Sec_Fetch_Site="cross-site", Sec_Fetch_Dest="document").status, 200)
 
     def test_metrics_are_asked_for_once_with_a_wait_and_keep_their_date(self):
         for _ in range(2):

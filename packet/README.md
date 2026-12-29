@@ -30,6 +30,8 @@ The web pages, with no build step and no packages. Start them with `python3 pack
 - `serve.py` shows the pages to this computer only. It puts the cache at `/cache/`, wherever it
   is on the disk, and fetches the live files of comdev-metrics into `/cache/metrics/`, one at a
   time with the wait that projects.apache.org asks for. Another web server cannot replace it.
+  It answers only these pages, not other websites, and shows only the folders that they use.
+  A new module's folder must be added to `COLLECTED` there.
 - `asf_access.py` and `cache_folder.py` are copies. Change the ones in `../access/`.
 - `sources.js` loads all data, and knows where it lives. Each source loads on its own, so
   one failure leaves the rest of the page working.
