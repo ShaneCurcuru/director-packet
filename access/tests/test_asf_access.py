@@ -146,7 +146,7 @@ class Requests(unittest.TestCase):
     def test_no_robots_file_means_no_rules(self):
         s = Server({f"{L}/a": "a"})
         self.assertEqual(s.access().open(f"{L}/a").body, b"a")
-        self.assertEqual(s.gaps, [2.4])     # no timer means 2 seconds, and 20% more
+        self.assertEqual(s.gaps, [2.4])  # no timer means 2 seconds, and 20% more
 
     def test_documented_limit(self):
         s = Server({f"{L}/a": "a", f"{L}/b": "b"})
@@ -163,14 +163,19 @@ class Requests(unittest.TestCase):
         self.assertEqual(s.urls, [f"{W}/robots.txt"])
 
     def test_a_timer_is_assumed_on_apache_hosts_only(self):
-        for host, gap in (("https://foo.apache.org", 2.4), ("https://apache.org", 2.4), ("https://foo.example", 1), ("https://notapache.org", 1)):
+        for host, gap in (
+            ("https://foo.apache.org", 2.4),
+            ("https://apache.org", 2.4),
+            ("https://foo.example", 1),
+            ("https://notapache.org", 1),
+        ):
             for robots in ("User-agent: *\nDisallow: /x\n", (404, {}), (500, {})):
                 s = Server({f"{host}/robots.txt": robots, f"{host}/a.json": "{}", f"{host}/b.json": "{}"})
                 a = s.access(respect_disallow=False)
                 try:
                     a.open(f"{host}/a.json"), a.open(f"{host}/b.json")
                 except A.NotAllowed:
-                    self.assertEqual((gap, robots), (1, (500, {})))     # elsewhere, unknown rules mean no
+                    self.assertEqual((gap, robots), (1, (500, {})))  # elsewhere, unknown rules mean no
                 self.assertEqual(set(s.gaps), set() if len(s.asked) == 1 else {gap}, host)
 
     def test_a_timer_of_the_host_counts_also_when_it_is_shorter(self):
@@ -227,7 +232,9 @@ class Requests(unittest.TestCase):
         self.assertEqual(s.access().open(f"{L}/a").url, f"{L}/b")
 
     def test_robots_redirect(self):
-        s = Server({f"{L}/robots.txt": (301, {"Location": f"{W}/robots.txt"}), f"{W}/robots.txt": CLOSED, f"{L}/a": "a"})
+        s = Server(
+            {f"{L}/robots.txt": (301, {"Location": f"{W}/robots.txt"}), f"{W}/robots.txt": CLOSED, f"{L}/a": "a"}
+        )
         with self.assertRaises(A.NotAllowed):
             s.access().open(f"{L}/a")
         s = Server({f"{L}/robots.txt": (302, {"Location": f"{W}/home"}), f"{W}/home": "x"})
@@ -290,11 +297,15 @@ class Requests(unittest.TestCase):
             time.sleep(0.05)
             times.append((start, time.time()))
             return A.Answer(url, 200, {}, b"")
+
         for name, value in (("DELAY", 0.1), ("APACHE_DELAY", 0.1 / 1.2)):
             self.addCleanup(setattr, A, name, getattr(A, name))
             setattr(A, name, value)
         with tempfile.TemporaryDirectory() as d:
-            runs = [threading.Thread(target=A.Access(AGENT, send=send, shared=Path(d)).open, args=(f"{L}/a",)) for _ in range(3)]
+            runs = [
+                threading.Thread(target=A.Access(AGENT, send=send, shared=Path(d)).open, args=(f"{L}/a",))
+                for _ in range(3)
+            ]
             [t.start() for t in runs], [t.join() for t in runs]
         times.sort()
         self.assertEqual(len(times), 6)
@@ -305,7 +316,11 @@ class Copies(unittest.TestCase):
     def test_every_module_has_the_same_copy(self):
         for file in FILES:
             for module in MODULES:
-                self.assertEqual((ACCESS.parent / module / file).read_bytes(), (ACCESS / file).read_bytes(), f"{module}: run copy_to_modules.py")
+                self.assertEqual(
+                    (ACCESS.parent / module / file).read_bytes(),
+                    (ACCESS / file).read_bytes(),
+                    f"{module}: run copy_to_modules.py",
+                )
 
     def test_every_collector_starts_with_uv(self):
         """uv reads the block that names the Python version. It must be there once, and well formed."""
@@ -322,9 +337,9 @@ class Copies(unittest.TestCase):
                 if path.name in FILES:
                     continue
                 text = path.read_text(encoding="utf-8")
-                opened = re.findall(r"urlopen\(.*", text)
+                opened = re.findall(r"urlopen\([^)]*", text)
                 # GitHub's API, with its own sign-in, is the only other way out.
-                self.assertTrue(all("GRAPHQL" in line for line in opened), f"{path}: {opened}")
+                self.assertTrue(all("GRAPHQL" in call for call in opened), f"{path}: {opened}")
                 self.assertNotRegex(text, r"https?://(?:dist|downloads|archive)\.apache\.org", path)
 
 

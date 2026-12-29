@@ -52,11 +52,11 @@ from cache_folder import add_cache_option, cache_folder
 
 METRICS = "https://projects.apache.org/metrics/data/"
 GRAPHQL = "https://api.github.com/graphql"
-SCHEMA = 1            # format of the files other modules read
-PARSER = 1            # bump when digest() changes: cached months are fetched again
-MONTHS = 3            # full months to cover
-MAX_REPOS = 10        # busiest repositories to read, per project
-MAX_PULLS = 1000      # to read per repository and month; GitHub's search stops here too
+SCHEMA = 1  # format of the files other modules read
+PARSER = 1  # bump when digest() changes: cached months are fetched again
+MONTHS = 3  # full months to cover
+MAX_REPOS = 10  # busiest repositories to read, per project
+MAX_PULLS = 1000  # to read per repository and month; GitHub's search stops here too
 USER_AGENT = "asf-code-reviews/0.1"
 
 QUERY = """
@@ -72,7 +72,9 @@ query($q: String!, $after: String) {
   }
 }"""
 # Review tools that GitHub reports as ordinary users.
-BOTS = re.compile(r"\[bot\]$|-bot$|^bot-|^asf-?ci|^copilot|coderabbit|codecov|sonar|^github-actions|^gemini-code-assist", re.I)
+BOTS = re.compile(
+    r"\[bot\]$|-bot$|^bot-|^asf-?ci|^copilot|coderabbit|codecov|sonar|^github-actions|^gemini-code-assist", re.I
+)
 
 
 def is_bot(author: dict | None) -> bool:
@@ -87,8 +89,11 @@ def digest(pulls: list[dict]) -> dict:
     reviewers, reviewed = Counter(), 0
     for p in pulls:
         author = (p.get("author") or {}).get("login")
-        people = {r["author"]["login"] for r in p["reviews"]["nodes"]
-                  if not is_bot(r["author"]) and r["author"]["login"] != author}
+        people = {
+            r["author"]["login"]
+            for r in p["reviews"]["nodes"]
+            if not is_bot(r["author"]) and r["author"]["login"] != author
+        }
         reviewed += bool(people)
         reviewers.update(people)
     return {"merged_read": len(pulls), "reviewed": reviewed, "reviewers": dict(reviewers)}
@@ -119,12 +124,20 @@ def build_output(pid: str, org: str, cache: dict, repos: list[str], skipped: int
         total.update(people)
     top = max(total.values(), default=0)
     return {
-        "schema": SCHEMA, "module": "code-reviews", "project": pid, "status": status,
-        "checked": cache.get("checked"), "covers": {"from": months[0], "to": months[-1]},
+        "schema": SCHEMA,
+        "module": "code-reviews",
+        "project": pid,
+        "status": status,
+        "checked": cache.get("checked"),
+        "covers": {"from": months[0], "to": months[-1]},
         "source": f"https://github.com/{org}/{repos[0]}/pulls?q=is%3Apr+is%3Amerged" if repos else None,
-        "repos": repos, "repos_left_out": skipped,
-        "merged": merged, "read": read, "reviewed": reviewed,
-        "reviewers": len(total), "reviewers_of_two": sum(n >= 2 for n in total.values()),
+        "repos": repos,
+        "repos_left_out": skipped,
+        "merged": merged,
+        "read": read,
+        "reviewed": reviewed,
+        "reviewers": len(total),
+        "reviewers_of_two": sum(n >= 2 for n in total.values()),
         "busiest_share": round(top / reviewed, 2) if reviewed else None,
         "by_month": by_month,
     }
@@ -140,24 +153,28 @@ def write_json(path: Path, data: dict) -> None:
 def read_json(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
 
 
 # --- Network ---
+
 
 def ask_github(q: str, after: str | None) -> dict:
     """One page of search results, through GITHUB_TOKEN or the gh tool."""
     token = os.environ.get("GITHUB_TOKEN")
     if token:
         body = json.dumps({"query": QUERY, "variables": {"q": q, "after": after}}).encode()
-        with urllib.request.urlopen(urllib.request.Request(GRAPHQL, body, {
-                "Authorization": f"Bearer {token}", "User-Agent": USER_AGENT}), timeout=60) as r:
+        with urllib.request.urlopen(
+            urllib.request.Request(GRAPHQL, body, {"Authorization": f"Bearer {token}", "User-Agent": USER_AGENT}),
+            timeout=60,
+        ) as r:
             doc = json.loads(r.read())
     else:
         args = ["gh", "api", "graphql", "-f", f"query={QUERY}", "-f", f"q={q}"]
-        done = subprocess.run(args + (["-f", f"after={after}"] if after else []),
-                              capture_output=True, text=True, timeout=90)
+        done = subprocess.run(
+            args + (["-f", f"after={after}"] if after else []), capture_output=True, text=True, timeout=90
+        )
         if done.returncode:
             raise OSError(f"gh: {(done.stderr or done.stdout).strip()[:200]}")
         doc = json.loads(done.stdout)
@@ -201,8 +218,14 @@ def update_project(pid: str, data_dir: Path, get, ask, today: date) -> dict | No
                     cache["months"][key] = fetch_month(ask, cache["org"], repo, ym)
         cache["checked"] = today.isoformat()
     except LookupError as e:
-        doc = {"schema": SCHEMA, "module": "code-reviews", "project": pid, "status": "missing",
-               "detail": str(e), "checked": today.isoformat()}
+        doc = {
+            "schema": SCHEMA,
+            "module": "code-reviews",
+            "project": pid,
+            "status": "missing",
+            "detail": str(e),
+            "checked": today.isoformat(),
+        }
         write_json(data_dir / f"{pid}.json", doc)
         return doc
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
@@ -223,17 +246,21 @@ def update_project(pid: str, data_dir: Path, get, ask, today: date) -> dict | No
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
-    ap.add_argument("--group", type=int, choices=(1, 2, 3),
-                    help="only projects on this reporting cycle: 1 is Jan, Apr, Jul, Oct")
+    ap.add_argument(
+        "--group", type=int, choices=(1, 2, 3), help="only projects on this reporting cycle: 1 is Jan, Apr, Jul, Oct"
+    )
     add_cache_option(ap)
     add_robots_option(ap)
     args = ap.parse_args(argv)
     data_dir = cache_folder("code-reviews", args.cache_dir)
     today = datetime.now(UTC).date()
-    get = Access(USER_AGENT, respect_disallow=args.respect_disallow).json     # reads robots.txt first, and waits between requests
+    get = Access(
+        USER_AGENT, respect_disallow=args.respect_disallow
+    ).json  # reads robots.txt first, and waits between requests
     committees = {c["id"]: c for c in get(f"{METRICS}_cache/committees.json")}
-    wanted = args.project or [i for i, c in sorted(committees.items())
-                              if not args.group or c.get("reporting") == args.group]
+    wanted = args.project or [
+        i for i, c in sorted(committees.items()) if not args.group or c.get("reporting") == args.group
+    ]
     failed = 0
     for n, pid in enumerate(wanted, 1):
         if pid not in committees:

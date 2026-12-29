@@ -40,8 +40,12 @@ TOP = Path(__file__).resolve().parents[1]
 
 
 def add_cache_option(parser) -> None:
-    parser.add_argument("--cache-dir", type=Path, metavar="FOLDER",
-                        help="where all modules keep collected data (default: cacheDir in settings/my-settings.json, or cache/)")
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        metavar="FOLDER",
+        help="where all modules keep collected data (default: cacheDir in settings/my-settings.json, or cache/)",
+    )
 
 
 def cache_root(chosen: Path | None = None, top: Path = TOP) -> Path:

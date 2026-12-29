@@ -58,14 +58,14 @@ from urllib.parse import quote, unquote, urljoin, urlsplit
 
 try:
     import fcntl
-except ImportError:     # Windows: collectors still share their waits, but must not run at the same time
+except ImportError:  # Windows: collectors still share their waits, but must not run at the same time
     fcntl = None
 
-LONGER = 1.2          # wait this many times what a host asks for
-APACHE_DELAY = 2.0    # what an apache.org host is taken to ask for when nothing says how long
-DELAY = 1.0           # the shortest wait between two requests to any host
-RETRY_AFTER = 60.0    # assumed when a busy host does not say how long to wait
-RETRIES = 2           # for one request to a busy host
+LONGER = 1.2  # wait this many times what a host asks for
+APACHE_DELAY = 2.0  # what an apache.org host is taken to ask for when nothing says how long
+DELAY = 1.0  # the shortest wait between two requests to any host
+RETRY_AFTER = 60.0  # assumed when a busy host does not say how long to wait
+RETRIES = 2  # for one request to a busy host
 LONGEST_WAIT = 900.0  # a host that asks for more is left alone for the rest of the run
 REDIRECTS = 5
 
@@ -81,11 +81,15 @@ class NotAllowed(OSError):
 
 
 def add_robots_option(parser) -> None:
-    parser.add_argument("--respect-disallow", action="store_true",
-                        help="leave out what robots.txt disallows on apache.org. Use it when no person started this run, and while developing")
+    parser.add_argument(
+        "--respect-disallow",
+        action="store_true",
+        help="leave out what robots.txt disallows on apache.org. Use it when no person started this run, and while developing",
+    )
 
 
 # --- Which rules apply (pure functions) ---
+
 
 def is_apache(url: str) -> bool:
     host = (urlsplit(url).hostname or "").rstrip(".")
@@ -126,8 +130,10 @@ def parse_robots(text: str, agent: str) -> dict:
     ours = ours or [lines for names, lines in groups if "*" in names]
     lines = [line for group in ours for line in group]
     delays = [float(v) for f, v in lines if f == "crawl-delay" and re.fullmatch(r"\d+(?:\.\d+)?", v)]
-    return {"rules": [(f == "allow", v) for f, v in lines if f in ("allow", "disallow") and v[:1] in ("/", "*") and v],
-            "delay": max(delays, default=None)}
+    return {
+        "rules": [(f == "allow", v) for f, v in lines if f in ("allow", "disallow") and v[:1] in ("/", "*") and v],
+        "delay": max(delays, default=None),
+    }
 
 
 def plain_path(path: str) -> str:
@@ -155,11 +161,12 @@ def seconds(value: str | None, now: datetime | None = None) -> float | None:
         return float(value)
     try:
         return max(0.0, (parsedate_to_datetime(value) - (now or datetime.now(UTC))).total_seconds())
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
 
 
 # --- Requests ---
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -183,16 +190,25 @@ class Access:
 
     ``respect_disallow`` may be False only when a person runs the tool. See rule 4."""
 
-    def __init__(self, agent: str, delays: dict | None = None, timeout: float = 90, respect_disallow: bool = True,
-                 send=_send, clock=time.time, sleep=time.sleep, shared: Path | None = SHARED):
+    def __init__(
+        self,
+        agent: str,
+        delays: dict | None = None,
+        timeout: float = 90,
+        respect_disallow: bool = True,
+        send=_send,
+        clock=time.time,
+        sleep=time.sleep,
+        shared: Path | None = SHARED,
+    ):
         self.agent, self.delays, self.timeout = agent, delays or {}, timeout
         self.send, self.clock, self.sleep = send, clock, sleep
         self.respect_disallow = respect_disallow
-        self.robots = {}      # host -> what parse_robots() found, or why its rules are not known
-        self.away = {}        # host -> why it is left alone for the rest of the run
-        self.ready = {}       # host -> when the next request may start
+        self.robots = {}  # host -> what parse_robots() found, or why its rules are not known
+        self.away = {}  # host -> why it is left alone for the rest of the run
+        self.ready = {}  # host -> when the next request may start
         self.shared = shared  # folder with the same for all collectors, one file for each host
-        self.held = {}        # host -> its open file, locked during a request
+        self.held = {}  # host -> its open file, locked during a request
 
     def open(self, url: str, headers: dict | None = None) -> Answer:
         """Ask for ``url``. Raises NotAllowed, HTTPError (also for 304) or another OSError."""
@@ -225,7 +241,9 @@ class Access:
         if isinstance(found, str):
             raise NotAllowed(found)
         if not is_allowed(found["rules"], url):
-            raise NotAllowed(f"{parts.netloc}/robots.txt does not allow {self.agent.split('/')[0]} to read {parts.path or '/'}")
+            raise NotAllowed(
+                f"{parts.netloc}/robots.txt does not allow {self.agent.split('/')[0]} to read {parts.path or '/'}"
+            )
 
     def pause(self, host: str) -> None:
         """Wait until the host may be asked again. Always call done() after it."""
@@ -233,7 +251,7 @@ class Access:
             self.shared.mkdir(parents=True, exist_ok=True)
             file = self.held[host] = (self.shared / re.sub(r"[^\w.-]", "_", host)).open("a+", encoding="utf-8")
             if fcntl:
-                fcntl.flock(file, fcntl.LOCK_EX)     # another collector's request ends first
+                fcntl.flock(file, fcntl.LOCK_EX)  # another collector's request ends first
             file.seek(0)
             try:
                 self.ready[host] = max(self.ready.get(host, 0.0), float(file.read() or 0))
@@ -250,7 +268,9 @@ class Access:
     def done(self, host: str, longer: float = 0.0) -> None:
         """Note that a request to the host has just ended."""
         found = self.robots.get(host)
-        times = [t for t in (found["delay"] if isinstance(found, dict) else None, self.delays.get(host)) if t is not None]
+        times = [
+            t for t in (found["delay"] if isinstance(found, dict) else None, self.delays.get(host)) if t is not None
+        ]
         asked = max(times, default=APACHE_DELAY if is_apache(f"//{host}") else 0.0)
         self.ready[host] = self.clock() + max(DELAY, asked * LONGER, longer * LONGER)
         self._release(host)
@@ -261,7 +281,7 @@ class Access:
             file.seek(0)
             file.truncate()
             file.write(str(self.ready.get(host, 0.0)))
-            file.close()     # also unlocks it
+            file.close()  # also unlocks it
 
     def _next(self, url: str, target: str) -> str:
         return urljoin(url, target).split("#")[0]
@@ -299,7 +319,7 @@ class Access:
             wait = 0.0
             try:
                 answer = self.send(url, {**headers, "User-Agent": self.agent}, self.timeout)
-                if urlsplit(url).path == "/robots.txt":     # now, so that the next request waits as long as it asks
+                if urlsplit(url).path == "/robots.txt":  # now, so that the next request waits as long as it asks
                     self.robots[host] = parse_robots(answer.body.decode("utf-8", "replace"), self.agent)
                 if answer.headers.get("ratelimit-remaining") == "0":
                     wait = seconds(answer.headers.get("ratelimit-reset")) or 0.0
@@ -311,8 +331,9 @@ class Access:
                 wait = RETRY_AFTER if asked is None else asked
                 if left and wait * LONGER <= LONGEST_WAIT:
                     continue
-                self.away[host] = f"{host} is busy (HTTP {e.code}) and asked for a pause, so it is left alone for this run"
+                self.away[host] = (
+                    f"{host} is busy (HTTP {e.code}) and asked for a pause, so it is left alone for this run"
+                )
                 raise NotAllowed(self.away[host]) from e
             finally:
                 self.done(host, wait)
-

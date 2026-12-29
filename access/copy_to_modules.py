@@ -22,7 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 FILES = ("asf_access.py", "cache_folder.py")
 COLLECTORS = ("report-history", "list-activity", "code-reviews", "roster-changes", "release-checks", "site-links")
-MODULES = (*COLLECTORS, "packet")     # packet/serve.py also reads apache.org, and the cache
+MODULES = (*COLLECTORS, "packet")  # packet/serve.py also reads apache.org, and the cache
 
 if __name__ == "__main__":
     for module in MODULES:

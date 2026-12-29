@@ -35,7 +35,9 @@ from asf_access import Answer  # noqa: E402
 
 TODAY = date(2026, 12, 26)
 GOOD = {
-    "uri": "https://good.apache.org/", "errors": [], "nonpmc": False,
+    "uri": "https://good.apache.org/",
+    "errors": [],
+    "nonpmc": False,
     "foundation": "The Apache Software Foundation",
     "license": "https://www.apache.org/licenses/",
     "sponsorship": "https://www.apache.org/foundation/sponsorship.html",
@@ -60,7 +62,11 @@ class Targets(unittest.TestCase):
         return s.goes_to_expected(s.policy_link(link_id), href, home)
 
     def test_accepts_http_https_and_no_www(self):
-        for href in ("https://www.apache.org/licenses/", "http://www.apache.org/licenses", "https://apache.org/licenses/"):
+        for href in (
+            "https://www.apache.org/licenses/",
+            "http://www.apache.org/licenses",
+            "https://apache.org/licenses/",
+        ):
             self.assertTrue(self.ok("license", href), href)
 
     def test_license_text_page_is_not_the_licenses_page(self):
@@ -78,7 +84,9 @@ class Targets(unittest.TestCase):
         self.assertTrue(self.ok("security", "https://groovy-lang.org/security.html", "https://groovy.apache.org/"))
 
     def test_security_pdf_elsewhere_is_refused(self):
-        self.assertFalse(self.ok("security", "http://specs.xmlsoap.org/ws/2005/07/securitypolicy/ws-securitypolicy.pdf"))
+        self.assertFalse(
+            self.ok("security", "http://specs.xmlsoap.org/ws/2005/07/securitypolicy/ws-securitypolicy.pdf")
+        )
 
     def test_both_privacy_addresses_count(self):
         self.assertTrue(self.ok("privacy", "https://privacy.apache.org/policies/privacy-policy-public.html"))
@@ -93,8 +101,10 @@ class Targets(unittest.TestCase):
 
 class Policy(unittest.TestCase):
     def test_required_and_recommended(self):
-        self.assertEqual([x["id"] for x in s.policy() if x["required"]],
-                         ["foundation", "license", "sponsorship", "thanks", "security", "privacy"])
+        self.assertEqual(
+            [x["id"] for x in s.policy() if x["required"]],
+            ["foundation", "license", "sponsorship", "thanks", "security", "privacy"],
+        )
         self.assertEqual([x["id"] for x in s.policy() if not x["required"]], ["events"])
 
 
@@ -122,10 +132,15 @@ class Judging(unittest.TestCase):
         html = FILLER + '<a href="http://www.apache.org/licenses/">License <i>www.apache.org</i></a>'
         page = {"url": "https://good.apache.org/", "links": s.read_links(html, "https://good.apache.org/")}
         link = next(x for x in s.judge(site(license=None), page) if x["id"] == "license")
-        self.assertEqual((link["state"], link["href"], link["seen_by"]), ("found", "http://www.apache.org/licenses/", "homepage"))
+        self.assertEqual(
+            (link["state"], link["href"], link["seen_by"]), ("found", "http://www.apache.org/licenses/", "homepage")
+        )
 
     def test_page_built_by_a_script_is_unknown(self):
-        page = {"url": "https://good.apache.org/", "links": s.read_links('<a href="/">Home</a><div id="app"></div>', "https://good.apache.org/")}
+        page = {
+            "url": "https://good.apache.org/",
+            "links": s.read_links('<a href="/">Home</a><div id="app"></div>', "https://good.apache.org/"),
+        }
         self.assertEqual(states(s.judge(site(license=None), page))["license"], "unknown")
 
     def test_a_rendered_page_can_be_short_and_still_count(self):
@@ -140,7 +155,9 @@ class Judging(unittest.TestCase):
         # Whimsy keeps the last link whose text fits, which may be unrelated.
         html = FILLER + '<a href="https://www.apache.org/security/">Security</a>'
         page = {"url": "https://good.apache.org/", "links": s.read_links(html, "https://good.apache.org/")}
-        self.assertEqual(states(s.judge(site(security="http://specs.example/securitypolicy.pdf"), page))["security"], "found")
+        self.assertEqual(
+            states(s.judge(site(security="http://specs.example/securitypolicy.pdf"), page))["security"], "found"
+        )
 
     def test_named_link_the_scan_left_out_is_other(self):
         html = FILLER + '<a href="/LICENSE.txt">License</a><a href="/eyes">License checks and fixes for your code</a>'
@@ -151,11 +168,19 @@ class Judging(unittest.TestCase):
 
 class ReadingPages(unittest.TestCase):
     def test_relative_protocol_relative_and_image_links(self):
-        got = s.read_links('<a href="//www.apache.org/"><img alt="ASF logo"></a> <a href=" /x ">A\n  b</a><a name="q">no</a>', "https://p.apache.org/y/")
+        got = s.read_links(
+            '<a href="//www.apache.org/"><img alt="ASF logo"></a> <a href=" /x ">A\n  b</a><a name="q">no</a>',
+            "https://p.apache.org/y/",
+        )
         self.assertEqual(got, [["ASF logo", "https://www.apache.org/"], ["A b", "https://p.apache.org/x"]])
 
     def test_commented_out_links_and_bad_addresses_are_ignored(self):
-        self.assertEqual(s.read_links('<!-- <a href="https://www.apache.org/">x</a> --><a href="http://[bad">y</a>', "https://p.apache.org/"), [])
+        self.assertEqual(
+            s.read_links(
+                '<!-- <a href="https://www.apache.org/">x</a> --><a href="http://[bad">y</a>', "https://p.apache.org/"
+            ),
+            [],
+        )
 
 
 class Run(unittest.TestCase):
@@ -164,9 +189,12 @@ class Run(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
         self.asked = []
-        self.scan = {"good": GOOD, "bare": site(uri="https://bare.apache.org/", license=None),
-                     "broken": site(uri="https://broken.apache.org/", license=None, errors=["error code 503"]),
-                     "legal": site(nonpmc=True)}
+        self.scan = {
+            "good": GOOD,
+            "bare": site(uri="https://bare.apache.org/", license=None),
+            "broken": site(uri="https://broken.apache.org/", license=None, errors=["error code 503"]),
+            "legal": site(nonpmc=True),
+        }
         self.modified = "Sat, 26 Dec 2026 16:10:05 GMT"
         self.names = {"good": "Good", "bare": "Bare", "broken": "Broken", "new": "New"}
         self.down = set()
@@ -187,8 +215,10 @@ class Run(unittest.TestCase):
 
     def test_statuses(self):
         docs = self.go()
-        self.assertEqual({k: d["status"] for k, d in docs.items()},
-                         {"good": "ok", "bare": "ok", "broken": "missing", "new": "missing"})
+        self.assertEqual(
+            {k: d["status"] for k, d in docs.items()},
+            {"good": "ok", "bare": "ok", "broken": "missing", "new": "missing"},
+        )
         self.assertIn("error code 503", docs["broken"]["detail"])
         self.assertNotIn("links", docs["broken"])
         self.assertIn("not in the scan", docs["new"]["detail"])
@@ -232,7 +262,9 @@ class Run(unittest.TestCase):
     def test_a_small_page_with_every_required_link_is_ok(self):
         self.scan["bare"] = site(uri="https://bare.apache.org/", events=None)
         fetch = self.fetch
-        self.fetch = lambda url, etag=None: fetch(url, etag) if url == s.SCAN else s.Page(url, "<a href='/'>Home</a>", {})
+        self.fetch = lambda url, etag=None: (
+            fetch(url, etag) if url == s.SCAN else s.Page(url, "<a href='/'>Home</a>", {})
+        )
         d = self.go()["bare"]
         self.assertEqual((d["status"], states(d["links"])["events"]), ("ok", "unknown"))
 
@@ -269,15 +301,23 @@ class Browser(unittest.TestCase):
 
     def setUp(self):
         self.asked = []
-        pages = {"/": f'<div id=a></div><script src="{SITE}/app.js"></script><link rel=stylesheet href=/x.css><img src=/x.png>',
-                 "/app.js": f'document.getElementById("a").innerHTML = "<a href={SITE}/security>Security</a><a href=/b>B</a>"'}
+        pages = {
+            "/": f'<div id=a></div><script src="{SITE}/app.js"></script><link rel=stylesheet href=/x.css><img src=/x.png>',
+            "/app.js": f'document.getElementById("a").innerHTML = "<a href={SITE}/security>Security</a><a href=/b>B</a>"',
+        }
 
         def send(url, headers, timeout):
             self.asked.append(url)
             path = url.removeprefix(SITE)
             if path not in pages:
                 raise HTTPError(url, 404, "", Message(), io.BytesIO())
-            return Answer(url, 200, {"content-type": "text/javascript" if path.endswith("js") else "text/html"}, pages[path].encode())
+            return Answer(
+                url,
+                200,
+                {"content-type": "text/javascript" if path.endswith("js") else "text/html"},
+                pages[path].encode(),
+            )
+
         self.waits = []
         self.access = s.Access("asf-test", send=send, sleep=self.waits.append, shared=None)
 
@@ -300,7 +340,9 @@ class Browser(unittest.TestCase):
     def test_a_page_that_a_script_builds(self):
         page = s.browser(os.environ["CHROME"], self.access)(f"{SITE}/")
         self.assertEqual([x[1] for x in s.read_links(page.text, page.url)], [f"{SITE}/security", f"{SITE}/b"])
-        self.assertLessEqual(set(self.asked), {f"{SITE}/robots.txt", f"{SITE}/", f"{SITE}/app.js", f"{SITE}/favicon.ico"})
+        self.assertLessEqual(
+            set(self.asked), {f"{SITE}/robots.txt", f"{SITE}/", f"{SITE}/app.js", f"{SITE}/favicon.ico"}
+        )
 
 
 if __name__ == "__main__":

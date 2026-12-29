@@ -56,11 +56,11 @@ from cache_folder import add_cache_option, cache_folder
 
 ARCHIVE = "https://lists.apache.org/"
 COMMITTEES = "https://projects.apache.org/metrics/data/_cache/committees.json"
-SCHEMA = 1            # format of the files other modules read
-PARSER = 1            # bump when classify() changes: cached months are fetched again
-MONTHS = 12           # full months to cover, plus the current one
-PMC_MONTHS = 6        # full months in which a PMC member counts as seen lately
-SETTLED_DAYS = 2      # a month is final this many days after it ends
+SCHEMA = 1  # format of the files other modules read
+PARSER = 1  # bump when classify() changes: cached months are fetched again
+MONTHS = 12  # full months to cover, plus the current one
+PMC_MONTHS = 6  # full months in which a PMC member counts as seen lately
+SETTLED_DAYS = 2  # a month is final this many days after it ends
 USER_AGENT = "asf-list-activity/0.1"
 TOPICS = Path(__file__).with_name("topics.toml")
 
@@ -69,7 +69,8 @@ DOMAIN_FOR_ID = {"httpcomponents": "hc", "whimsy": "whimsical"}
 # Lists that carry tool mail or one-way news. The rest are discussion lists.
 NOT_DISCUSSION = re.compile(
     r"commit|cvs|issue|notif|review|build|jira|bug|github|gitbox|gha|announce|news|scm|site-pub"
-    r"|dependabot|artifact|jobs|ruleqa|blogspam|wiki|mirror|devnull|^(?:ro)?bots?$|^ci$|^pr$|^test|^private|^security")
+    r"|dependabot|artifact|jobs|ruleqa|blogspam|wiki|mirror|devnull|^(?:ro)?bots?$|^ci$|^pr$|^test|^private|^security"
+)
 
 
 # --- Who sent it (pure functions) ---
@@ -77,13 +78,26 @@ NOT_DISCUSSION = re.compile(
 TOOL_NAMES = re.compile(
     r"jenkins|buildbot|\bbuildd?\b|git-?box|github-bot|git-site-role|bugzilla|\bjira\b|confluence|sonar|hudson"
     r"|dependabot|renovate|\[bot\]|\bbot\b|asfbot|no-?reply|codecov|travis|whimsy|\bcron\b|mailer|root\b"
-    r"|asf (?:infra|subversion)|^security-role$|policy (?:bot|checker)|asf-?ci|ci-builds", re.I)
+    r"|asf (?:infra|subversion)|^security-role$|policy (?:bot|checker)|asf-?ci|ci-builds",
+    re.I,
+)
 TOOL_SUBJECTS = [  # (kind, pattern): mail a tool sends in a person's name
-    ("commits", re.compile(r"^(?:re: )?(?:\[?git\]?\s*)?\([\w./-]+\) (?:branch|tag|\d+/\d+|annotated tag)\b|^svn commit: r\d+", re.I)),
+    (
+        "commits",
+        re.compile(
+            r"^(?:re: )?(?:\[?git\]?\s*)?\([\w./-]+\) (?:branch|tag|\d+/\d+|annotated tag)\b|^svn commit: r\d+", re.I
+        ),
+    ),
     ("issues", re.compile(r"^\[jira\]|^\[bug \d+\]|^\[confluence\]", re.I)),
     ("github", re.compile(r"^(?:re: )?\[(?:PR|I|D|GH|GitHub)\] ", re.I)),
-    ("builds", re.compile(r"^(?:buildbot retry |build (?:failed|failure|success)|buildbot (?:failure|success)|jenkins build|\[?build[ -]stats)|"
-                          r"^iam policy non-compliance", re.I)),
+    (
+        "builds",
+        re.compile(
+            r"^(?:buildbot retry |build (?:failed|failure|success)|buildbot (?:failure|success)|jenkins build|\[?build[ -]stats)|"
+            r"^iam policy non-compliance",
+            re.I,
+        ),
+    ),
     ("other", re.compile(r"^\[Automation\] |^(?:WARN(?:ING)?: |(?i:failed to parse) .*\.asf\.yaml)")),
 ]
 
@@ -98,7 +112,7 @@ def split_sender(sender: str) -> tuple[str, str]:
 
 
 def classify(sender: str, subject: str) -> str:
-    """"person", or the kind of tool: github, issues, commits, builds, other."""
+    """ "person", or the kind of tool: github, issues, commits, builds, other."""
     name, address = split_sender(sender)
     subject = " ".join((subject or "").split())
     if re.search(r"\(via GitHub\)$", name, re.I) or re.search(r"git-?box|github|dependabot|renovate", name, re.I):
@@ -112,7 +126,9 @@ def classify(sender: str, subject: str) -> str:
             return kind
     if re.search(r"jenkins|buildbot|hudson|travis|ci-builds", name, re.I) or address.endswith("builds.apache.org"):
         return "builds"
-    if TOOL_NAMES.search(name) or (not name and re.match(r"(?:no|root|cr|be|ma)\.\.\.@|ro\.\.\.@[\w-]+-vm\d*\.", address)):
+    if TOOL_NAMES.search(name) or (
+        not name and re.match(r"(?:no|root|cr|be|ma)\.\.\.@|ro\.\.\.@[\w-]+-vm\d*\.", address)
+    ):
         return "other"
     return "person"
 
@@ -158,6 +174,7 @@ def match_roster(name: str, roster: dict) -> str | None:
 
 # --- Threads about the project's future ---
 
+
 @once
 def topics() -> list[dict]:
     return tomllib.loads(TOPICS.read_text(encoding="utf-8"))["topic"]
@@ -196,10 +213,19 @@ def find_threads(messages: list[dict], project: str) -> list[dict]:
         subject = bare_subject(m["subject"])
         # [VOTE] and [RESULT] mails about one matter belong together.
         key = re.sub(r"^(?:\[[^\]]*\]\s*)+", "", subject).lower()
-        t = found.setdefault(key, {
-            "topic": topic, "label": labels[topic], "subject": subject, "first": m["at"][:10],
-            "messages": 0, "names": set(), "list": m["list"],
-            "source": f"{ARCHIVE}thread/{urllib.parse.quote(m['id'])}"})
+        t = found.setdefault(
+            key,
+            {
+                "topic": topic,
+                "label": labels[topic],
+                "subject": subject,
+                "first": m["at"][:10],
+                "messages": 0,
+                "names": set(),
+                "list": m["list"],
+                "source": f"{ARCHIVE}thread/{urllib.parse.quote(m['id'])}",
+            },
+        )
         t["messages"] += 1
         t["names"].add(name_key(m["name"]))
         t["last"] = m["at"][:10]
@@ -208,6 +234,7 @@ def find_threads(messages: list[dict], project: str) -> list[dict]:
 
 
 # --- Months ---
+
 
 def month_index(ym: str) -> int:
     return int(ym[:4]) * 12 + int(ym[5:7]) - 1
@@ -232,10 +259,15 @@ def digest_month(emails: list[dict], list_name: str) -> dict:
         kind = classify(e.get("from", ""), e.get("subject", ""))
         if kind == "person":
             name, address = split_sender(e.get("from", ""))
-            people.append({
-                "at": datetime.fromtimestamp(e["epoch"], UTC).isoformat(timespec="minutes")[:16],
-                "name": name or address, "subject": " ".join((e.get("subject") or "").split())[:300],
-                "id": e.get("mid") or e.get("id") or "", "list": list_name})
+            people.append(
+                {
+                    "at": datetime.fromtimestamp(e["epoch"], UTC).isoformat(timespec="minutes")[:16],
+                    "name": name or address,
+                    "subject": " ".join((e.get("subject") or "").split())[:300],
+                    "id": e.get("mid") or e.get("id") or "",
+                    "list": list_name,
+                }
+            )
         else:
             tools[kind] = tools.get(kind, 0) + 1
             if who := acting_name(e.get("from", "")):
@@ -244,6 +276,7 @@ def digest_month(emails: list[dict], list_name: str) -> dict:
 
 
 # --- Output ---
+
 
 def build_output(pid: str, committee: dict, cache: dict, status: str, today: date) -> dict:
     roster = {i: p.get("name", "") for i, p in committee.get("roster", {}).items()}
@@ -283,18 +316,32 @@ def build_output(pid: str, committee: dict, cache: dict, status: str, today: dat
     acted = acted - wrote - {None}
     last = max(messages, key=lambda m: m["at"], default=None)
     return {
-        "schema": SCHEMA, "module": "list-activity", "project": pid,
-        "name": committee.get("name", pid), "status": status, "checked": cache.get("checked"),
-        "domain": cache["domain"], "covers": {"from": window[-1], "to": window[0]},
+        "schema": SCHEMA,
+        "module": "list-activity",
+        "project": pid,
+        "name": committee.get("name", pid),
+        "status": status,
+        "checked": cache.get("checked"),
+        "domain": cache["domain"],
+        "covers": {"from": window[-1], "to": window[0]},
         "source": f"{ARCHIVE}list.html?dev@{cache['domain']}",
         "by_month": by_month,
         "lists": [{"list": n, **v} for n, v in sorted(lists.items(), key=lambda x: -x[1]["total"]) if v["total"]],
-        "last_person": last and {"date": last["at"][:10], "list": last["list"],
-                                 "source": f"{ARCHIVE}thread/{urllib.parse.quote(last['id'])}"},
+        "last_person": last
+        and {
+            "date": last["at"][:10],
+            "list": last["list"],
+            "source": f"{ARCHIVE}thread/{urllib.parse.quote(last['id'])}",
+        },
         "pmc_seen": {
-            "from": min(lately), "to": max(lately), "roster": len(roster),
-            "wrote": sorted(roster[i] for i in wrote), "tools_only": sorted(roster[i] for i in acted),
-        } if roster else None,
+            "from": min(lately),
+            "to": max(lately),
+            "roster": len(roster),
+            "wrote": sorted(roster[i] for i in wrote),
+            "tools_only": sorted(roster[i] for i in acted),
+        }
+        if roster
+        else None,
         "threads": find_threads(messages, committee.get("name", pid)),
     }
 
@@ -309,11 +356,12 @@ def write_json(path: Path, data: dict) -> None:
 def read_json(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
 
 
 # --- Network ---
+
 
 def stats_url(list_name: str, domain: str, ym: str) -> str:
     return f"{ARCHIVE}api/stats.lua?" + urllib.parse.urlencode({"list": list_name, "domain": domain, "d": ym})
@@ -377,27 +425,33 @@ def rebuild(data_dir: Path, committees: dict, today: date) -> int:
     for path in sorted((data_dir / "_cache").glob("*.json")):
         cache, old = read_json(path), read_json(data_dir / path.name)
         if cache and cache.get("parser") == PARSER and old and path.stem in committees:
-            write_json(data_dir / path.name, build_output(path.stem, committees[path.stem], cache, old["status"], today))
+            write_json(
+                data_dir / path.name, build_output(path.stem, committees[path.stem], cache, old["status"], today)
+            )
     return 0
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
-    ap.add_argument("--group", type=int, choices=(1, 2, 3),
-                    help="only projects on this reporting cycle: 1 is Jan, Apr, Jul, Oct")
+    ap.add_argument(
+        "--group", type=int, choices=(1, 2, 3), help="only projects on this reporting cycle: 1 is Jan, Apr, Jul, Oct"
+    )
     ap.add_argument("--rebuild", action="store_true", help="apply changed rules to mail already cached")
     add_cache_option(ap)
     add_robots_option(ap)
     args = ap.parse_args(argv)
     data_dir = cache_folder("list-activity", args.cache_dir)
-    fetch = Access(USER_AGENT, respect_disallow=args.respect_disallow).json     # reads robots.txt first, and waits between requests
+    fetch = Access(
+        USER_AGENT, respect_disallow=args.respect_disallow
+    ).json  # reads robots.txt first, and waits between requests
     today = datetime.now(UTC).date()
     committees = {c["id"]: c for c in fetch(COMMITTEES)}
     if args.rebuild:
         return rebuild(data_dir, committees, today)
-    wanted = args.project or [i for i, c in sorted(committees.items())
-                              if not args.group or c.get("reporting") == args.group]
+    wanted = args.project or [
+        i for i, c in sorted(committees.items()) if not args.group or c.get("reporting") == args.group
+    ]
     unknown = [p for p in wanted if p not in committees]
     if unknown:
         print(f"not in the committee list: {', '.join(unknown)}", file=sys.stderr)

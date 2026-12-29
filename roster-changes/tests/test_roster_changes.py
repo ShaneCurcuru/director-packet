@@ -50,22 +50,35 @@ ESTABLISHED = decision("2015-01-21", "Establish the Apache Foo Project")
 class Names(unittest.TestCase):
     def test_same_person(self):
         for a, b, want in [
-            ("Matt Benson", "Matthew Jason Benson", True), ("J Pai", "Jaikiran Pai", True),
-            ("Hervé Boutemy", "Herve Boutemy", True), ("Lei Wang", "Wang Lei", True),
-            ("William Rowe Jr", "William A. Rowe Jr.", True), ("Gary Gregory", "Gary D. Gregory", True),
-            ("Robert Munteanu", "Alexandru-Robert Munteanu", True), ("Milamber", "Bruno (Milamber) Demion", True),
-            ("Andrew Grove", "Andrew Lamb", False), ("William Hyun", "Dongjoon Hyun", False),
-            ("Dave Fisher", "Daniel Fisher", False), ("Kim Lee", "", False),
+            ("Matt Benson", "Matthew Jason Benson", True),
+            ("J Pai", "Jaikiran Pai", True),
+            ("Hervé Boutemy", "Herve Boutemy", True),
+            ("Lei Wang", "Wang Lei", True),
+            ("William Rowe Jr", "William A. Rowe Jr.", True),
+            ("Gary Gregory", "Gary D. Gregory", True),
+            ("Robert Munteanu", "Alexandru-Robert Munteanu", True),
+            ("Milamber", "Bruno (Milamber) Demion", True),
+            ("Andrew Grove", "Andrew Lamb", False),
+            ("William Hyun", "Dongjoon Hyun", False),
+            ("Dave Fisher", "Daniel Fisher", False),
+            ("Kim Lee", "", False),
         ]:
             self.assertEqual(R.same_person(a, b), want, (a, b))
 
-
     def test_clean_name(self):
         for words, want in [
-            ("2. Kim Lee", "Kim Lee"), ("Community changes, past quarter: Kim Lee", "Kim Lee"), ("Ann B. Cole", "Ann B. Cole"),
-            ("No new PMC members. Last addition was Bo Ek on 2021-05-07. Kim Lee", "Kim Lee"), ("In the last quarter, Kim Lee", "Kim Lee"),
-            ("Kim Lee (previously a branch committer)", "Kim Lee"), ("We welcomed Kim Lee, who", "Kim Lee"),
-            ("on 2019-08-17. ## Project Activity: 2.26 was released", None), ("Tak-Lon (Stephen) Wu(tak)", "Tak-Lon (Stephen) Wu"), ("### Elected? Kim Lee", "Kim Lee"), ("J. Kim Lee", "J. Kim Lee"), ("Alima777", "Alima777"),
+            ("2. Kim Lee", "Kim Lee"),
+            ("Community changes, past quarter: Kim Lee", "Kim Lee"),
+            ("Ann B. Cole", "Ann B. Cole"),
+            ("No new PMC members. Last addition was Bo Ek on 2021-05-07. Kim Lee", "Kim Lee"),
+            ("In the last quarter, Kim Lee", "Kim Lee"),
+            ("Kim Lee (previously a branch committer)", "Kim Lee"),
+            ("We welcomed Kim Lee, who", "Kim Lee"),
+            ("on 2019-08-17. ## Project Activity: 2.26 was released", None),
+            ("Tak-Lon (Stephen) Wu(tak)", "Tak-Lon (Stephen) Wu"),
+            ("### Elected? Kim Lee", "Kim Lee"),
+            ("J. Kim Lee", "J. Kim Lee"),
+            ("Alima777", "Alima777"),
         ]:
             self.assertEqual(R.clean_name(words), want, words)
 
@@ -75,8 +88,10 @@ class Chair(unittest.TestCase):
         return R.chair_history(minutes(*args, **kw), URL)
 
     def test_changed(self):
-        h = self.ask([appointed("2023-08-16", "Kim Lee"), appointed("2023-08-16", "Kim Lee"),
-                      appointed("2015-01-21", "Bo Ek")], [ESTABLISHED])
+        h = self.ask(
+            [appointed("2023-08-16", "Kim Lee"), appointed("2023-08-16", "Kim Lee"), appointed("2015-01-21", "Bo Ek")],
+            [ESTABLISHED],
+        )
         self.assertEqual((h["answer"], h["name"], h["since"]), ("changed", "Kim Lee", "2023-08-16"))
         self.assertEqual(h["previous"], {"name": "Bo Ek", "basis": "minutes"})
         self.assertEqual(h["terms"][0]["again"], [])
@@ -86,28 +101,50 @@ class Chair(unittest.TestCase):
         self.assertEqual((h["answer"], h["since"], h["previous"]), ("never", "2015-01-21", None))
 
     def test_reappointment_is_not_a_change(self):
-        h = self.ask([appointed("2026-11-18", "Kim A. Lee"), appointed("2026-07-15", "Kim Lee"), appointed("2015-01-21", "Bo Ek")])
+        h = self.ask(
+            [
+                appointed("2026-11-18", "Kim A. Lee"),
+                appointed("2026-07-15", "Kim Lee"),
+                appointed("2015-01-21", "Bo Ek"),
+            ]
+        )
         self.assertEqual((h["since"], [a["date"] for a in h["terms"][0]["again"]]), ("2026-07-15", ["2026-11-18"]))
 
     def test_same_person_back_after_someone_else(self):
-        h = self.ask([appointed("2026-04-15", "Liang Chen"), appointed("2025-02-19", "Jacky Li"), appointed("2017-04-19", "Liang Chen")])
+        h = self.ask(
+            [
+                appointed("2026-04-15", "Liang Chen"),
+                appointed("2025-02-19", "Jacky Li"),
+                appointed("2017-04-19", "Liang Chen"),
+            ]
+        )
         self.assertEqual((h["since"], len(h["terms"])), ("2026-04-15", 3))
 
     def test_newest_change_waits_for_minutes(self):
-        h = self.ask([appointed("2016-10-19", "Bo Ek")], [
-            decision("2026-12-14", "New chair, Kim Lee", "approved, minutes pending approval", None)])
+        h = self.ask(
+            [appointed("2016-10-19", "Bo Ek")],
+            [decision("2026-12-14", "New chair, Kim Lee", "approved, minutes pending approval", None)],
+        )
         self.assertEqual((h["answer"], h["name"], h["minutes"], h["source"]), ("changed", "Kim Lee", False, URL))
 
     def test_new_project_waits_for_minutes(self):
-        h = self.ask([], [decision("2026-12-16", "Established, Kim Lee as VP", "approved, minutes pending approval", None)])
+        h = self.ask(
+            [], [decision("2026-12-16", "Established, Kim Lee as VP", "approved, minutes pending approval", None)]
+        )
         self.assertEqual((h["answer"], h["name"], h["since"]), ("never", "Kim Lee", "2026-12-16"))
 
     def test_tabled_change_does_not_count(self):
-        h = self.ask([appointed("2015-01-21", "Bo Ek")], [ESTABLISHED, decision("2020-01-15", "New chair, Kim Lee", "tabled")])
+        h = self.ask(
+            [appointed("2015-01-21", "Bo Ek")], [ESTABLISHED, decision("2020-01-15", "New chair, Kim Lee", "tabled")]
+        )
         self.assertEqual((h["answer"], h["name"]), ("never", "Bo Ek"))
 
     def test_chair_before_the_first_listed_appointment(self):
-        h = self.ask([appointed("2018-06-20", "Kim Lee")], [ESTABLISHED], [report("2016-01-20", "Al Fa"), report("2018-03-21", "Bo Ek")])
+        h = self.ask(
+            [appointed("2018-06-20", "Kim Lee")],
+            [ESTABLISHED],
+            [report("2016-01-20", "Al Fa"), report("2018-03-21", "Bo Ek")],
+        )
         self.assertEqual((h["answer"], h["previous"]), ("changed", {"name": "Bo Ek", "basis": "reports"}))
 
     def test_late_first_appointment_without_reports(self):
@@ -115,10 +152,15 @@ class Chair(unittest.TestCase):
         self.assertEqual((h["answer"], h["previous"]), ("changed", None))
 
     def test_change_that_names_nobody_takes_the_name_from_the_next_report(self):
-        h = self.ask([appointed("2008-06-25", "Cy Orr"), appointed("2006-01-18", "Al Fa")],
-                     [decision("2007-04-25", "Change the Apache Foo Project Chair")], [report("2007-06-20", "Bo Ek")])
-        self.assertEqual([(t["name"], t["since"]) for t in h["terms"]],
-                         [("Cy Orr", "2008-06-25"), ("Bo Ek", "2007-04-25"), ("Al Fa", "2006-01-18")])
+        h = self.ask(
+            [appointed("2008-06-25", "Cy Orr"), appointed("2006-01-18", "Al Fa")],
+            [decision("2007-04-25", "Change the Apache Foo Project Chair")],
+            [report("2007-06-20", "Bo Ek")],
+        )
+        self.assertEqual(
+            [(t["name"], t["since"]) for t in h["terms"]],
+            [("Cy Orr", "2008-06-25"), ("Bo Ek", "2007-04-25"), ("Al Fa", "2006-01-18")],
+        )
 
     def test_unknown(self):
         self.assertEqual(self.ask()["answer"], "unknown")
@@ -151,9 +193,14 @@ class Pages(unittest.TestCase):
         self.assertEqual(len(got["reports"]), 1)
         r = got["reports"][0]
         self.assertEqual((r["by"], r["size"]), ("Bo Ek", {"committers": 9, "pmc": 5}))
-        self.assertEqual(r["additions"], [{"kind": "pmc", "name": "Jean-Baptiste Li", "date": "2026-10-01"},
-                                          {"kind": "committer", "name": "Oscar van Holthe - Kind", "date": "2024-08-27"},
-                                          {"kind": "committer", "name": "Ann B. Cole", "date": "2024-04-21"}])
+        self.assertEqual(
+            r["additions"],
+            [
+                {"kind": "pmc", "name": "Jean-Baptiste Li", "date": "2026-10-01"},
+                {"kind": "committer", "name": "Oscar van Holthe - Kind", "date": "2024-08-27"},
+                {"kind": "committer", "name": "Ann B. Cole", "date": "2024-04-21"},
+            ],
+        )
 
     def test_other_page_is_an_error(self):
         with self.assertRaises(ValueError):
@@ -161,38 +208,77 @@ class Pages(unittest.TestCase):
 
 
 def snapshot(day, pmc=("bo", "kim"), committers=("ann", "bo", "kim"), chair="bo"):
-    return {"date": day, "chairs": {chair: chair.title()}, "committers": sorted(committers),
-            "pmc": {i: {"name": i.title(), "date": "2020-01-01"} for i in pmc}}
+    return {
+        "date": day,
+        "chairs": {chair: chair.title()},
+        "committers": sorted(committers),
+        "pmc": {i: {"name": i.title(), "date": "2020-01-01"} for i in pmc},
+    }
 
 
 class People(unittest.TestCase):
     def test_roster_and_report_date_one_addition_once(self):
-        m = minutes(reports=[report("2026-01-21", "x", [{"kind": "pmc", "name": "Kim", "date": "2020-01-03"},
-                                                       {"kind": "pmc", "name": "Gone Person", "date": "2019-05-01"}])])
+        m = minutes(
+            reports=[
+                report(
+                    "2026-01-21",
+                    "x",
+                    [
+                        {"kind": "pmc", "name": "Kim", "date": "2020-01-03"},
+                        {"kind": "pmc", "name": "Gone Person", "date": "2019-05-01"},
+                    ],
+                )
+            ]
+        )
         got = R.joined(m, snapshot("2026-12-01"))
-        self.assertEqual(sorted((e["name"], e["basis"]) for e in got), [("Bo", "roster"), ("Gone Person", "reports"), ("Kim", "roster")])
+        self.assertEqual(
+            sorted((e["name"], e["basis"]) for e in got),
+            [("Bo", "roster"), ("Gone Person", "reports"), ("Kim", "roster")],
+        )
 
     def test_date_after_the_report_is_a_typing_error(self):
         m = minutes(reports=[report("2026-01-21", "x", [{"kind": "pmc", "name": "Kim Lee", "date": "2062-01-03"}])])
         self.assertEqual(R.joined(m, None), [])
 
     def test_departures(self):
-        got = R.snapshot_changes(snapshot("2026-12-01"), snapshot("2026-12-26", pmc=["bo"], committers=["bo", "kim", "zed"], chair="kim"), {"zed": "Zed Z"})
-        self.assertEqual([(e["kind"], e["id"]) for e in got],
-                         [("pmc-left", "kim"), ("committer-left", "ann"), ("committer-joined", "zed"), ("chair", "kim")])
+        got = R.snapshot_changes(
+            snapshot("2026-12-01"),
+            snapshot("2026-12-26", pmc=["bo"], committers=["bo", "kim", "zed"], chair="kim"),
+            {"zed": "Zed Z"},
+        )
+        self.assertEqual(
+            [(e["kind"], e["id"]) for e in got],
+            [("pmc-left", "kim"), ("committer-left", "ann"), ("committer-joined", "zed"), ("chair", "kim")],
+        )
         self.assertEqual((got[0]["after"], got[0]["date"], got[2]["name"]), ("2026-12-01", "2026-12-26", "Zed Z"))
 
     def test_missing_committer_list_is_not_a_mass_departure(self):
-        self.assertEqual(R.snapshot_changes(snapshot("2026-12-01"), {**snapshot("2026-12-26"), "committers": None}, {}), [])
+        self.assertEqual(
+            R.snapshot_changes(snapshot("2026-12-01"), {**snapshot("2026-12-26"), "committers": None}, {}), []
+        )
 
     def test_size_drops(self):
-        m = minutes(reports=[report("2026-01-21", "x", size={"pmc": 9, "committers": 20}), report("2026-04-21", "x"),
-                             report("2026-07-21", "x", size={"pmc": 7, "committers": 21})])
-        self.assertEqual([(d["from"], d["to"], d["pmc"]) for d in R.size_drops(m)], [("2026-01-21", "2026-07-21", [9, 7])])
+        m = minutes(
+            reports=[
+                report("2026-01-21", "x", size={"pmc": 9, "committers": 20}),
+                report("2026-04-21", "x"),
+                report("2026-07-21", "x", size={"pmc": 7, "committers": 21}),
+            ]
+        )
+        self.assertEqual(
+            [(d["from"], d["to"], d["pmc"]) for d in R.size_drops(m)], [("2026-01-21", "2026-07-21", [9, 7])]
+        )
 
 
-INFO = lambda pmc: {"last_updated": "2026-12-26 13:14:31 UTC", "committees": {"foo": {
-    "chair": {"bo": {"name": "Bo Ek"}}, "roster": {i: {"name": i.title(), "date": "2020-01-01"} for i in pmc}}}}
+INFO = lambda pmc: {
+    "last_updated": "2026-12-26 13:14:31 UTC",
+    "committees": {
+        "foo": {
+            "chair": {"bo": {"name": "Bo Ek"}},
+            "roster": {i: {"name": i.title(), "date": "2020-01-01"} for i in pmc},
+        }
+    },
+}
 
 
 class Runs(unittest.TestCase):
@@ -217,11 +303,15 @@ class Runs(unittest.TestCase):
         rosters, names, problems = R.fetch_rosters(self.fetch, day)
         for r in rosters.values():
             r["date"] = day.isoformat()
-        return R.update_project("foo", {"name": "Foo", "href": "Foo.html"}, rosters, names, problems, self.dir, self.fetch, day)
+        return R.update_project(
+            "foo", {"name": "Foo", "href": "Foo.html"}, rosters, names, problems, self.dir, self.fetch, day
+        )
 
     def test_first_run_knows_no_departures_and_says_since_when(self):
         doc = self.go()
-        self.assertEqual((doc["status"], doc["chair"]["answer"], doc["chair"]["roster"]["result"]), ("ok", "never", "agree"))
+        self.assertEqual(
+            (doc["status"], doc["chair"]["answer"], doc["chair"]["roster"]["result"]), ("ok", "never", "agree")
+        )
         self.assertEqual((doc["departures"]["watching_since"], doc["departures"]["found"]), ("2026-12-26", []))
 
     def test_departure_stays_in_the_log(self):
@@ -229,8 +319,10 @@ class Runs(unittest.TestCase):
         self.pmc = ["bo", "kim", "ann"]
         self.go(date(2026, 12, 20))
         doc = self.go(date(2026, 12, 26))
-        self.assertEqual([(e["kind"], e["date"], e["after"]) for e in doc["departures"]["found"]],
-                         [("pmc-left", "2026-12-20", "2026-12-01"), ("committer-left", "2026-12-20", "2026-12-01")])
+        self.assertEqual(
+            [(e["kind"], e["date"], e["after"]) for e in doc["departures"]["found"]],
+            [("pmc-left", "2026-12-20", "2026-12-01"), ("committer-left", "2026-12-20", "2026-12-01")],
+        )
 
     def test_no_roster_is_degraded_and_departures_are_unknown(self):
         self.broken = {R.COMMITTEE_INFO}
@@ -243,7 +335,9 @@ class Runs(unittest.TestCase):
         self.go(date(2026, 12, 1))
         self.broken = {R.COMMITTEE_INFO}
         doc = self.go()
-        self.assertEqual((doc["status"], doc["covers"]["roster"], doc["departures"]["found"]), ("degraded", "2026-12-01", []))
+        self.assertEqual(
+            (doc["status"], doc["covers"]["roster"], doc["departures"]["found"]), ("degraded", "2026-12-01", [])
+        )
 
     def test_collapsed_roster_is_not_believed(self):
         self.go(date(2026, 12, 1))
@@ -264,8 +358,11 @@ class Runs(unittest.TestCase):
             self.go()
 
     def test_roster_files_from_a_folder(self):
-        for name, doc in [("committee-info", INFO(["bo"])), ("public_ldap_projects", {"projects": {"foo": {"members": ["bo"]}}}),
-                          ("public_ldap_people", {"people": {"bo": {"name": "Bo Ek"}}})]:
+        for name, doc in [
+            ("committee-info", INFO(["bo"])),
+            ("public_ldap_projects", {"projects": {"foo": {"members": ["bo"]}}}),
+            ("public_ldap_people", {"people": {"bo": {"name": "Bo Ek"}}}),
+        ]:
             (self.dir / f"{name}.json").write_text(json.dumps(doc), encoding="utf-8")
         rosters, _, problems = R.fetch_rosters(None, date(2027, 1, 5), self.dir)
         self.assertEqual((rosters["foo"]["date"], problems), ("2026-12-26", []))

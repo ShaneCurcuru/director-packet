@@ -25,9 +25,15 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 import list_activity as L
 
 TODAY = date(2026, 12, 26)
-ROSTER = {"id": "foo", "name": "Apache Foo", "roster": {
-    "kim": {"name": "Kim Lee", "date": "2020-01-01"}, "rene": {"name": "René Ørsted", "date": "2020-01-01"},
-    "ann": {"name": "Ann B. Cole", "date": "2020-01-01"}}}
+ROSTER = {
+    "id": "foo",
+    "name": "Apache Foo",
+    "roster": {
+        "kim": {"name": "Kim Lee", "date": "2020-01-01"},
+        "rene": {"name": "René Ørsted", "date": "2020-01-01"},
+        "ann": {"name": "Ann B. Cole", "date": "2020-01-01"},
+    },
+}
 ARCHIVE = {"foo.apache.org": {"dev": 9, "commits": 9}}
 
 
@@ -60,8 +66,16 @@ class Senders(unittest.TestCase):
 
     def test_roster_match(self):
         roster = {i: p["name"] for i, p in ROSTER["roster"].items()}
-        for name, want in [("Kim Lee", "kim"), ("LEE Kim", "kim"), ("Rene Orsted", "rene"), ("Ann Cole", "ann"),
-                           ("kim.apache.org", "kim"), ("Kim", "kim"), ("Lee", None), ("Kim Leeson", None)]:
+        for name, want in [
+            ("Kim Lee", "kim"),
+            ("LEE Kim", "kim"),
+            ("Rene Orsted", "rene"),
+            ("Ann Cole", "ann"),
+            ("kim.apache.org", "kim"),
+            ("Kim", "kim"),
+            ("Lee", None),
+            ("Kim Leeson", None),
+        ]:
             self.assertEqual(L.match_roster(name, roster), want, name)
 
     def test_two_people_with_one_name_match_nobody(self):
@@ -83,23 +97,50 @@ class Topics(unittest.TestCase):
     def test_thread_groups_votes_and_replies(self):
         def m(at, name, subject):
             return {"at": at, "name": name, "subject": subject, "id": at, "list": "dev"}
-        [t] = L.find_threads([m("2026-05-02T10:00", "B", "Re: [VOTE] Retire Apache Foo"),
-                              m("2026-05-01T10:00", "A", "[VOTE] Retire Apache Foo"),
-                              m("2026-05-09T10:00", "A", "[RESULT] [VOTE] Retire Apache Foo"),
-                              m("2026-05-09T10:00", "A", "Lunch")], "Apache Foo")
-        self.assertEqual((t["topic"], t["messages"], t["people"], t["first"], t["last"]),
-                         ("attic", 3, 2, "2026-05-01", "2026-05-09"))
+
+        [t] = L.find_threads(
+            [
+                m("2026-05-02T10:00", "B", "Re: [VOTE] Retire Apache Foo"),
+                m("2026-05-01T10:00", "A", "[VOTE] Retire Apache Foo"),
+                m("2026-05-09T10:00", "A", "[RESULT] [VOTE] Retire Apache Foo"),
+                m("2026-05-09T10:00", "A", "Lunch"),
+            ],
+            "Apache Foo",
+        )
+        self.assertEqual(
+            (t["topic"], t["messages"], t["people"], t["first"], t["last"]), ("attic", 3, 2, "2026-05-01", "2026-05-09")
+        )
         self.assertTrue(t["source"].endswith("/thread/2026-05-01T10%3A00"))
 
 
 class Cached(unittest.TestCase):
     def test_new_rules_move_old_mail(self):
-        mail = lambda name, subject: {"at": "2026-12-01T10:00", "name": name, "subject": subject, "id": "x", "list": "dev"}
-        cache = {"domain": "foo.apache.org", "checked": "2026-12-26", "months": {"dev|2026-12": {
-            "tools": {"builds": 1}, "acting": [],
-            "people": [mail("Kim Lee", "Plans"), mail("Projects", "WARN: x"), mail("bu...@apache.org", "Buildbot retry x")]}}}
+        mail = lambda name, subject: {
+            "at": "2026-12-01T10:00",
+            "name": name,
+            "subject": subject,
+            "id": "x",
+            "list": "dev",
+        }
+        cache = {
+            "domain": "foo.apache.org",
+            "checked": "2026-12-26",
+            "months": {
+                "dev|2026-12": {
+                    "tools": {"builds": 1},
+                    "acting": [],
+                    "people": [
+                        mail("Kim Lee", "Plans"),
+                        mail("Projects", "WARN: x"),
+                        mail("bu...@apache.org", "Buildbot retry x"),
+                    ],
+                }
+            },
+        }
         doc = L.build_output("foo", {"roster": {}}, cache, "ok", date(2026, 12, 26))
-        self.assertEqual(doc["by_month"]["2026-12"], {"people": 1, "automated": 3, "total": 4, "tools": {"builds": 2, "other": 1}})
+        self.assertEqual(
+            doc["by_month"]["2026-12"], {"people": 1, "automated": 3, "total": 4, "tools": {"builds": 2, "other": 1}}
+        )
 
 
 class Lists(unittest.TestCase):
@@ -124,13 +165,24 @@ class Update(unittest.TestCase):
             self.asked.append(url)
             mails = months.get(url.split("d=")[1], [])
             return {"emails": mails or {}, "hits": len(mails), "active_months": {m: len(v) for m, v in months.items()}}
+
         return L.update_project("foo", ROSTER, ARCHIVE, self.dir, fetch, today)
 
     def test_counts_and_people(self):
-        doc = self.run_with({"2026-11": [
-            mail("Kim Lee <k>"), mail('"René Ørsted (Jira)" <j>', "[jira] x"), mail("GitBox <g>"), mail("Stranger X <s>")]})
-        self.assertEqual({k: doc["by_month"]["2026-11"][k] for k in ("total", "people", "automated")},
-                         {"total": 4, "people": 2, "automated": 2})
+        doc = self.run_with(
+            {
+                "2026-11": [
+                    mail("Kim Lee <k>"),
+                    mail('"René Ørsted (Jira)" <j>', "[jira] x"),
+                    mail("GitBox <g>"),
+                    mail("Stranger X <s>"),
+                ]
+            }
+        )
+        self.assertEqual(
+            {k: doc["by_month"]["2026-11"][k] for k in ("total", "people", "automated")},
+            {"total": 4, "people": 2, "automated": 2},
+        )
         self.assertEqual(doc["by_month"]["2026-11"]["tools"], {"issues": 1, "github": 1})
         self.assertEqual(doc["pmc_seen"]["wrote"], ["Kim Lee"])
         self.assertEqual(doc["pmc_seen"]["tools_only"], ["René Ørsted"])
@@ -170,7 +222,9 @@ class Update(unittest.TestCase):
 
     def test_a_cut_off_answer_is_an_error(self):
         with self.assertRaises(ValueError):
-            L.fetch_month(lambda u: {"emails": [mail("K <k>")], "hits": 2, "active_months": {}}, "dev", "foo", "2026-11")
+            L.fetch_month(
+                lambda u: {"emails": [mail("K <k>")], "hits": 2, "active_months": {}}, "dev", "foo", "2026-11"
+            )
 
     def test_no_dev_mail_at_all(self):
         doc = self.run_with({})

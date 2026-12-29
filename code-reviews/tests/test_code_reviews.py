@@ -30,13 +30,20 @@ TODAY = date(2026, 12, 26)
 def pull(author, *reviewers):
     def who(login):
         return {"login": login, "__typename": "Bot" if login.startswith("dep") else "User"}
+
     return {"author": {"login": author}, "reviews": {"nodes": [{"author": who(r) if r else None} for r in reviewers]}}
 
 
 class Digest(unittest.TestCase):
     def test_people_count_once_and_never_on_their_own(self):
-        got = C.digest([pull("kim", "ann", "ann", "kim"), pull("ann", "ann"), pull("bo", "dependabot", "copilot-reviewer", None),
-                        pull("bo", "ann", "kim")])
+        got = C.digest(
+            [
+                pull("kim", "ann", "ann", "kim"),
+                pull("ann", "ann"),
+                pull("bo", "dependabot", "copilot-reviewer", None),
+                pull("bo", "ann", "kim"),
+            ]
+        )
         self.assertEqual(got, {"merged_read": 4, "reviewed": 2, "reviewers": {"ann": 2, "kim": 1}})
 
     def test_months(self):
@@ -49,8 +56,11 @@ class Update(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         self.addCleanup(self.tmp.cleanup)
         self.asked = []
-        self.metrics = {"vcs": "github", "org": "apache", "active_repos": [
-            {"repo_name": "foo-site", "commits": 1}, {"repo_name": "foo", "commits": 9}]}
+        self.metrics = {
+            "vcs": "github",
+            "org": "apache",
+            "active_repos": [{"repo_name": "foo-site", "commits": 1}, {"repo_name": "foo", "commits": 9}],
+        }
 
     def run_with(self, pages):
         def ask(q, after):
@@ -59,6 +69,7 @@ class Update(unittest.TestCase):
                 raise pages
             nodes = pages if "apache/foo " in q and "2026-11" in q else []
             return {"issueCount": len(nodes), "nodes": nodes, "pageInfo": {"hasNextPage": False, "endCursor": None}}
+
         return C.update_project("foo", self.dir, lambda url: self.metrics, ask, TODAY)
 
     def test_output(self):
@@ -102,7 +113,12 @@ class Update(unittest.TestCase):
 
     def test_reading_stops_at_the_cap(self):
         def ask(q, after):
-            return {"issueCount": 999, "nodes": [pull("kim", "ann")] * 50, "pageInfo": {"hasNextPage": True, "endCursor": "x"}}
+            return {
+                "issueCount": 999,
+                "nodes": [pull("kim", "ann")] * 50,
+                "pageInfo": {"hasNextPage": True, "endCursor": "x"},
+            }
+
         got = C.fetch_month(ask, "apache", "foo", "2026-11")
         self.assertEqual((got["merged"], got["merged_read"]), (999, C.MAX_PULLS))
 

@@ -31,9 +31,17 @@ TODAY = date(2026, 12, 26)
 def mail(day, subject, mid=None, parent=None, sender="Kim Lee <ki...@x.org>", body="Hello", lst="dev"):
     at = datetime.fromisoformat(day if "T" in day else f"{day}T12:00").replace(tzinfo=UTC)
     mid = mid or f"{day} {subject}"
-    return {"epoch": int(at.timestamp()), "subject": subject, "mid": mid, "message-id": f"<{mid}>",
-            "in-reply-to": f"<{parent}>" if parent else None, "from": sender, "body": body,
-            "list_raw": f"<{lst}.foo.apache.org>", "private": False}
+    return {
+        "epoch": int(at.timestamp()),
+        "subject": subject,
+        "mid": mid,
+        "message-id": f"<{mid}>",
+        "in-reply-to": f"<{parent}>" if parent else None,
+        "from": sender,
+        "body": body,
+        "list_raw": f"<{lst}.foo.apache.org>",
+        "private": False,
+    }
 
 
 def votes(mails, released=(), pid="foo", catalog=TODAY):
@@ -85,18 +93,27 @@ class Subjects(unittest.TestCase):
             ("[VOTE] Release Apache Maven Compiler Plugin version 4.0.0 beta-4", {"4.0.0-beta-4"}, None),
         ]:
             p = R.parse_subject(subject)
-            self.assertEqual((p["kind"], p["release"], set(p["versions"]), p["rc"]), ("start", True, versions, rc), subject)
+            self.assertEqual(
+                (p["kind"], p["release"], set(p["versions"]), p["rc"]), ("start", True, versions, rc), subject
+            )
 
     def test_other_votes_are_not_release_votes(self):
         for subject in [
-            "[VOTE] KIP-1422: Remove Vagrant files", "[VOTE]: KIP-1306 Extend ConsumerRebalanceListener",
-            "[VOTE] Tightening time-based releases", "[VOTE] Retire Log4j Scala API",
+            "[VOTE] KIP-1422: Remove Vagrant files",
+            "[VOTE]: KIP-1306 Extend ConsumerRebalanceListener",
+            "[VOTE] Tightening time-based releases",
+            "[VOTE] Retire Log4j Scala API",
             "[VOTE] Adopt Logforth as an Apache Logging Services subproject",
-            "[VOTE] move httpd/dev-tools to git?", "[VOTE] add cmake and tests to 2.4.x RTC exceptions",
+            "[VOTE] move httpd/dev-tools to git?",
+            "[VOTE] add cmake and tests to 2.4.x RTC exceptions",
             "[VOTE] 2.4.x backports with passing/explained CI need 1 less vote",
-            "[VOTE] AIP-130: Run Dag parsing through executors", "[VOTE] December 2026 Rookie PR of the Month",
-            "[VOTE][IP CLEARANCE] Camel-Kit", "[VOTE] Release process for 4.0", "[VOTE] Drop Java 11.0 support",
-            "[VOTE] Use versions to release forward-incompatible changes", "[VOTE] EOL 3.2.x Apache Dubbo",
+            "[VOTE] AIP-130: Run Dag parsing through executors",
+            "[VOTE] December 2026 Rookie PR of the Month",
+            "[VOTE][IP CLEARANCE] Camel-Kit",
+            "[VOTE] Release process for 4.0",
+            "[VOTE] Drop Java 11.0 support",
+            "[VOTE] Use versions to release forward-incompatible changes",
+            "[VOTE] EOL 3.2.x Apache Dubbo",
             "[VOTE] Extending Spark 3.5 LTS Period with Security Fixes",
             "[VOTE] Resume Apache Celeborn 0.7.1 release preparation",
         ]:
@@ -104,11 +121,14 @@ class Subjects(unittest.TestCase):
             self.assertFalse(p and p["release"], subject)
 
     def test_mail_that_is_not_a_vote(self):
-        for subject in ["[jira] [Created] (KAFKA-21566) Break server assignor vote ties 1.0.0",
-                        "[DISCUSS][VOTE] Release Apache Log4j `2.25.5`",
-                        "My failure statistics for TC 11 (from vote mails)",
-                        "Providers release 2026-12-18: vote expected to start tomorrow",
-                        "[ANNOUNCE] Release Foo 1.0.0", "Vote failover fixed in 1.2.3"]:
+        for subject in [
+            "[jira] [Created] (KAFKA-21566) Break server assignor vote ties 1.0.0",
+            "[DISCUSS][VOTE] Release Apache Log4j `2.25.5`",
+            "My failure statistics for TC 11 (from vote mails)",
+            "Providers release 2026-12-18: vote expected to start tomorrow",
+            "[ANNOUNCE] Release Foo 1.0.0",
+            "Vote failover fixed in 1.2.3",
+        ]:
             self.assertIsNone(R.parse_subject(subject), subject)
 
     def test_closing_mail(self):
@@ -130,29 +150,44 @@ class Subjects(unittest.TestCase):
             self.assertEqual(R.parse_subject(subject)["kind"], kind, subject)
 
     def test_replies_do_not_start_votes(self):
-        for subject in ["Re: [VOTE] 3.9.3 RC3", "WG: [VOTE] 3.9.3 RC3", "AW: Re: [VOTE] 3.9.3 RC3", "Re: Subject: [VOTE] 3.9.3 RC3"]:
+        for subject in [
+            "Re: [VOTE] 3.9.3 RC3",
+            "WG: [VOTE] 3.9.3 RC3",
+            "AW: Re: [VOTE] 3.9.3 RC3",
+            "Re: Subject: [VOTE] 3.9.3 RC3",
+        ]:
             self.assertTrue(R.parse_subject(subject)["reply"], subject)
 
     def test_preview_of_the_openers_reply(self):
         for text, want in [
-            ("The VOTE passes with 5 binding +1.\n> +1", "result"), ("This vote is now closed.", "closed"),
-            ("I'm cancelling this vote, RC2 soon.", "cancel"), ("RC1 has failed.", "failed"),
-            ("If the vote passes I will publish it.", None), ("Once the vote has passed, we publish.", None),
-            ("+1\n> The vote has passed", None), ("+1 (binding)", None),
+            ("The VOTE passes with 5 binding +1.\n> +1", "result"),
+            ("This vote is now closed.", "closed"),
+            ("I'm cancelling this vote, RC2 soon.", "cancel"),
+            ("RC1 has failed.", "failed"),
+            ("If the vote passes I will publish it.", None),
+            ("Once the vote has passed, we publish.", None),
+            ("+1\n> The vote has passed", None),
+            ("+1 (binding)", None),
             ("Tests passed for me on this release.", None),
             # From real threads
-            ("The votes passes with the following result", "result"), ("we're closing this voting", "closed"),
-            ("This vote thread passes with the following +1 binding votes", "result"), ("This vote has PASSED", "result"),
+            ("The votes passes with the following result", "result"),
+            ("we're closing this voting", "closed"),
+            ("This vote thread passes with the following +1 binding votes", "result"),
+            ("This vote has PASSED", "result"),
             ("Calling this a few hours early with many +1 binding votes", "result"),
             ("calling it a little early with the following binding PMC member votes", "result"),
             ("Calling this a passing vote at ~62 hours", "result"),
             ("I'd close this vote and proceed with the release process", "closed"),
-            ("I will just cancel this vote", "cancel"), ("Release vote called off due to an error", "cancel"),
-            ("+1, first release tested on macOS FAILED modules/http2/x", None), ("I will close this vote on Friday", None),
+            ("I will just cancel this vote", "cancel"),
+            ("Release vote called off due to an error", "cancel"),
+            ("+1, first release tested on macOS FAILED modules/http2/x", None),
+            ("I will close this vote on Friday", None),
             ("Thanks all, so this vote passes and I will release the artifacts soon", "result"),
             ("On Tue, 24 Mar 2026 at 10:00, Kim <k@x> wrote:\n> text\nI'm closing this vote with my own +1.", "closed"),
-            ("We have 3 +1 binding(s)", "result"), ("There are 4 binding, 2 non-binding.", "result"),
-            ("We have 2 +1 binding", None), ("We still need 3 binding votes", None),
+            ("We have 3 +1 binding(s)", "result"),
+            ("There are 4 binding, 2 non-binding.", "result"),
+            ("We have 2 +1 binding", None),
+            ("We still need 3 binding votes", None),
             ("I am cancelling this as the source tar building commands fails.", "cancel"),
             ("I'm closing this vote as *failed*.", "failed"),
             ("I sent this to the wrong channel by mistake.", "mistake"),
@@ -162,68 +197,132 @@ class Subjects(unittest.TestCase):
             ("after more than 72 hours, the vote for Syncope 4.1.5 [1] *passes* with 4 PMC votes.", "result"),
             ("[VOTE RESULT] This vote is hereby closed with 3 (+1) Binding votes", "closed"),
             ("The vote for Foo 1.2.3 is cancelled.", "cancel"),
-            ("Vote for releasing Apache FreeMarker 2.3.35 did NOT pass and was cancelled by the release manager", "failed"),
+            (
+                "Vote for releasing Apache FreeMarker 2.3.35 did NOT pass and was cancelled by the release manager",
+                "failed",
+            ),
             ("Thanks.\n\n---- Replied Message ----\n| From | Ann |\nI ran the tests on this RC and they passed", None),
             ("Closing this vote - v0.1.14-rc3 supersedes rc2. rc3 carries 30 commits", "closed"),
             ("Given that a new issue needs to be addressed, I’m closing this vote as *failed*.", "failed"),
-            ("The vote has failed as CASSANALYTICS-166 needs to be included", "failed"), ("The vote did NOT PASS", "failed"),
-            ("RC1 vote is now closed and did not pass.", "failed"), ("The vote has not passed", "failed"), ("RC refused.", "failed"), ("I think we can declare rc3 a non-starter.", "failed"),
-            ("I'm changing my vote to -1 and will respin", "failed"), ("I am closing this Vote. I'll create another RC with the fix", "failed"),
-            ("I will create a RC2. We can close this vote.", "failed"), ("lets close the vote. with -1 and redo it", "failed"),
-            ("I am cancelling this vote due to XCom display issue", "cancel"), ("This vote email has been called off", "cancel"),
+            ("The vote has failed as CASSANALYTICS-166 needs to be included", "failed"),
+            ("The vote did NOT PASS", "failed"),
+            ("RC1 vote is now closed and did not pass.", "failed"),
+            ("The vote has not passed", "failed"),
+            ("RC refused.", "failed"),
+            ("I think we can declare rc3 a non-starter.", "failed"),
+            ("I'm changing my vote to -1 and will respin", "failed"),
+            ("I am closing this Vote. I'll create another RC with the fix", "failed"),
+            ("I will create a RC2. We can close this vote.", "failed"),
+            ("lets close the vote. with -1 and redo it", "failed"),
+            ("I am cancelling this vote due to XCom display issue", "cancel"),
+            ("This vote email has been called off", "cancel"),
             ("Cancelling the vote due to the pypi document issue", "cancel"),
             ("we've got 3 +1 bindings and 1 +1 non-binding", "result"),
-            ("This vote is closed. The vote passes with 4 votes. I will start on the next release candidate.", "result"),
+            (
+                "This vote is closed. The vote passes with 4 votes. I will start on the next release candidate.",
+                "result",
+            ),
             ("Here's a final voting result:\n\n+1 Ann (PMC)", "result"),
             ("since we've found more issues we would like to fix before release, vote is cancelled.", "cancel"),
             ("There is a typo. Please disregard this email thread.", "mistake"),
-            ("The vote is cancelled if nobody else votes.", None), ("I'll post the final voting result soon.", None),
-            ("The vote passes after 72 hours with 3 votes.", None), ("I checked release 4.1.5 and all tests passed.", None),
+            ("The vote is cancelled if nobody else votes.", None),
+            ("I'll post the final voting result soon.", None),
+            ("The vote passes after 72 hours with 3 votes.", None),
+            ("I checked release 4.1.5 and all tests passed.", None),
             ("I'm closing this vote tomorrow if nobody objects.", None),
-            ("If nobody objects I will cancel this vote", None), ("The vote has not passed yet.", None),
+            ("If nobody objects I will cancel this vote", None),
+            ("The vote has not passed yet.", None),
         ]:
             self.assertEqual(R.closing_words(text), want, text)
 
 
 class Votes(unittest.TestCase):
     def test_result_cancelled_replaced_open(self):
-        self.assertEqual(states([
-            mail("2026-09-22", "[VOTE] Release Foo Lang 3.21.0 based on RC1"),
-            mail("2026-09-25T09:00", "[CANCEL][VOTE] Release Foo Lang 3.21.0 based on RC1"),
-            mail("2026-09-25T10:00", "[VOTE] Release Foo Lang 3.21.0 based on RC2"),
-            mail("2026-09-29", "[RESULT][VOTE] Release Foo Lang 3.21.0 based on RC2"),
-            mail("2026-10-08", "[VOTE] 4.3.2 RC1"), mail("2026-10-11", "[VOTE] 4.3.2 RC3"),
-            mail("2026-12-24", "[VOTE] 4.4.1 RC1"),
-        ]), [("Release Foo Lang 3.21.0 based on RC1", "cancelled"), ("Release Foo Lang 3.21.0 based on RC2", "result"),
-             ("4.3.2 RC1", "replaced"), ("4.3.2 RC3", "no-result"), ("4.4.1 RC1", "open")])
+        self.assertEqual(
+            states(
+                [
+                    mail("2026-09-22", "[VOTE] Release Foo Lang 3.21.0 based on RC1"),
+                    mail("2026-09-25T09:00", "[CANCEL][VOTE] Release Foo Lang 3.21.0 based on RC1"),
+                    mail("2026-09-25T10:00", "[VOTE] Release Foo Lang 3.21.0 based on RC2"),
+                    mail("2026-09-29", "[RESULT][VOTE] Release Foo Lang 3.21.0 based on RC2"),
+                    mail("2026-10-08", "[VOTE] 4.3.2 RC1"),
+                    mail("2026-10-11", "[VOTE] 4.3.2 RC3"),
+                    mail("2026-12-24", "[VOTE] 4.4.1 RC1"),
+                ]
+            ),
+            [
+                ("Release Foo Lang 3.21.0 based on RC1", "cancelled"),
+                ("Release Foo Lang 3.21.0 based on RC2", "result"),
+                ("4.3.2 RC1", "replaced"),
+                ("4.3.2 RC3", "no-result"),
+                ("4.4.1 RC1", "open"),
+            ],
+        )
 
     def test_result_without_a_candidate_number_or_with_the_project_name(self):
-        self.assertEqual(states([
-            mail("2026-06-16", "[VOTE] 4.3.1 rc1"), mail("2026-06-17", "[VOTE] 4.3.1 rc2"),
-            mail("2026-06-23", "[RESULTS] [VOTE] Release Foo version 4.3.1")]),
-            [("4.3.1 rc1", "replaced"), ("4.3.1 rc2", "result")])
+        self.assertEqual(
+            states(
+                [
+                    mail("2026-06-16", "[VOTE] 4.3.1 rc1"),
+                    mail("2026-06-17", "[VOTE] 4.3.1 rc2"),
+                    mail("2026-06-23", "[RESULTS] [VOTE] Release Foo version 4.3.1"),
+                ]
+            ),
+            [("4.3.1 rc1", "replaced"), ("4.3.1 rc2", "result")],
+        )
 
     def test_a_result_for_another_component_does_not_close_a_vote(self):
-        got = states([
-            mail("2026-10-01T01:00", "[VOTE] Release Flume JMS 2.0.0"), mail("2026-10-01T02:00", "[VOTE] Release Flume RPC 2.0.0"),
-            mail("2026-10-04", "[RESULT] [VOTE] Release Flume RPC 2.0.0 PASSED")])
+        got = states(
+            [
+                mail("2026-10-01T01:00", "[VOTE] Release Flume JMS 2.0.0"),
+                mail("2026-10-01T02:00", "[VOTE] Release Flume RPC 2.0.0"),
+                mail("2026-10-04", "[RESULT] [VOTE] Release Flume RPC 2.0.0 PASSED"),
+            ]
+        )
         self.assertEqual([s for _, s in got], ["no-result", "result"])
 
     def test_same_subject_again_after_a_cancel_is_a_new_vote(self):
-        self.assertEqual([s for _, s in states([
-            mail("2026-09-01", "[VOTE] Release Foo 1.0.0"), mail("2026-09-02", "[RESULT] [VOTE] Release Foo 1.0.0 CANCELLED", "c"),
-            mail("2026-09-03", "[VOTE] Release Foo 1.0.0", "again"), mail("2026-09-07", "[RESULT] [VOTE] Release Foo 1.0.0 PASSED")])],
-            ["cancelled", "result"])
+        self.assertEqual(
+            [
+                s
+                for _, s in states(
+                    [
+                        mail("2026-09-01", "[VOTE] Release Foo 1.0.0"),
+                        mail("2026-09-02", "[RESULT] [VOTE] Release Foo 1.0.0 CANCELLED", "c"),
+                        mail("2026-09-03", "[VOTE] Release Foo 1.0.0", "again"),
+                        mail("2026-09-07", "[RESULT] [VOTE] Release Foo 1.0.0 PASSED"),
+                    ]
+                )
+            ],
+            ["cancelled", "result"],
+        )
 
     def test_small_spelling_changes_between_vote_and_result(self):
-        self.assertEqual([s for _, s in states([
-            mail("2026-10-06", "[VOTE] Util 1.11.10"), mail("2026-10-13", "[RESULT] [VOTE] Utils 1.11.10"),
-            mail("2026-10-20", "[VOTE] Foo Providers, release preparation date 2026-10-20"),
-            mail("2026-10-23", "[RESULT][VOTE] Foo Providers - release preparation date 2026-10-20")])], ["result", "result"])
+        self.assertEqual(
+            [
+                s
+                for _, s in states(
+                    [
+                        mail("2026-10-06", "[VOTE] Util 1.11.10"),
+                        mail("2026-10-13", "[RESULT] [VOTE] Utils 1.11.10"),
+                        mail("2026-10-20", "[VOTE] Foo Providers, release preparation date 2026-10-20"),
+                        mail("2026-10-23", "[RESULT][VOTE] Foo Providers - release preparation date 2026-10-20"),
+                    ]
+                )
+            ],
+            ["result", "result"],
+        )
 
     def test_closing_words_count_only_from_the_opener(self):
         start = mail("2026-06-05", "[VOTE] Release foo-2.4.68-rc1 as foo-2.4.68", "a")
-        other = mail("2026-06-06", "Re: [VOTE] Release foo-2.4.68-rc1 as foo-2.4.68", "b", "a", "Ann <a@x>", "The vote has passed")
+        other = mail(
+            "2026-06-06",
+            "Re: [VOTE] Release foo-2.4.68-rc1 as foo-2.4.68",
+            "b",
+            "a",
+            "Ann <a@x>",
+            "The vote has passed",
+        )
         own = mail("2026-06-09", "Re: [VOTE] Release foo-2.4.68-rc1 as foo-2.4.68", "c", "b", body="The vote passes.")
         self.assertEqual(states([start, other])[0][1], "no-result")
         self.assertEqual(states([start, other, own])[0][1], "result")
@@ -235,41 +334,110 @@ class Votes(unittest.TestCase):
         self.assertEqual(older["state"], "no-result")
 
     def test_a_published_version_wins_over_words_that_look_like_a_cancel(self):
-        v = votes([mail("2026-12-06", "[VOTE] Release foo-2.4.72-rc1 as foo-2.4.72", "a"),
-                   mail("2026-12-07", "Re: [VOTE] Release foo-2.4.72-rc1 as foo-2.4.72", "b", "a", body="This vote failed")],
-                  released=[("foo", "2.4.72", "2026-12-09")])[0]
+        v = votes(
+            [
+                mail("2026-12-06", "[VOTE] Release foo-2.4.72-rc1 as foo-2.4.72", "a"),
+                mail(
+                    "2026-12-07", "Re: [VOTE] Release foo-2.4.72-rc1 as foo-2.4.72", "b", "a", body="This vote failed"
+                ),
+            ],
+            released=[("foo", "2.4.72", "2026-12-09")],
+        )[0]
         self.assertEqual((v["state"], v["followed"]), ("published", True))
 
     def test_a_result_without_a_candidate_belongs_to_the_newest_vote(self):
-        self.assertEqual([s for _, s in states([
-            mail("2026-03-30", "[VOTE] Release Apache Log4cxx 1.7.0"), mail("2026-04-01", "[VOTE] Release Apache Log4cxx 1.7.0-RC2"),
-            mail("2026-04-04", "[RESULT][VOTE] Release Apache Log4cxx 1.7.0")])], ["replaced", "result"])
+        self.assertEqual(
+            [
+                s
+                for _, s in states(
+                    [
+                        mail("2026-03-30", "[VOTE] Release Apache Log4cxx 1.7.0"),
+                        mail("2026-04-01", "[VOTE] Release Apache Log4cxx 1.7.0-RC2"),
+                        mail("2026-04-04", "[RESULT][VOTE] Release Apache Log4cxx 1.7.0"),
+                    ]
+                )
+            ],
+            ["replaced", "result"],
+        )
 
     def test_a_rerun_is_a_new_vote(self):
-        self.assertEqual([s for _, s in states([
-            mail("2026-06-26", "[VOTE] Foo Providers, release preparation date 2026-06-26"),
-            mail("2026-06-29", "[VOTE] Foo Providers, release preparation date 2026-06-26 (rerun)"),
-            mail("2026-07-03", "[RESULT][VOTE] Foo Providers - release preparation date 2026-06-26")])], ["replaced", "result"])
+        self.assertEqual(
+            [
+                s
+                for _, s in states(
+                    [
+                        mail("2026-06-26", "[VOTE] Foo Providers, release preparation date 2026-06-26"),
+                        mail("2026-06-29", "[VOTE] Foo Providers, release preparation date 2026-06-26 (rerun)"),
+                        mail("2026-07-03", "[RESULT][VOTE] Foo Providers - release preparation date 2026-06-26"),
+                    ]
+                )
+            ],
+            ["replaced", "result"],
+        )
 
     def test_joined_names(self):
-        self.assertEqual(states([mail("2026-06-02", "[VOTE] Release Apache HttpComponents Core 5.5-beta1 based on RC1"),
-                                 mail("2026-06-05", "[VOTE][RESULT] Release HttpCore 5.5-beta1 based on RC1")], pid="httpcomponents")[0][1], "result")
+        self.assertEqual(
+            states(
+                [
+                    mail("2026-06-02", "[VOTE] Release Apache HttpComponents Core 5.5-beta1 based on RC1"),
+                    mail("2026-06-05", "[VOTE][RESULT] Release HttpCore 5.5-beta1 based on RC1"),
+                ],
+                pid="httpcomponents",
+            )[0][1],
+            "result",
+        )
 
     def test_the_callers_reply_counts_even_when_the_thread_is_broken(self):
-        self.assertEqual(states([mail("2026-05-21", "[VOTE] Release Foo 2.15.1 based on RC2", "a"),
-                                 mail("2026-05-26", "Re: [VOTE] Release Foo 2.15.1 based on RC2", "z", "lost", body="This vote passes")])[0][1], "result")
+        self.assertEqual(
+            states(
+                [
+                    mail("2026-05-21", "[VOTE] Release Foo 2.15.1 based on RC2", "a"),
+                    mail(
+                        "2026-05-26", "Re: [VOTE] Release Foo 2.15.1 based on RC2", "z", "lost", body="This vote passes"
+                    ),
+                ]
+            )[0][1],
+            "result",
+        )
 
     def test_a_vote_sent_to_the_wrong_list_is_dropped(self):
-        self.assertEqual(votes([mail("2026-05-20", "[VOTE] Release Apache Bar 0.2.0 (RC1)", "a"),
-                                mail("2026-05-20T13:00", "Re: [VOTE] Release Apache Bar 0.2.0 (RC1)", "b", "a", body="Sorry, wrong list.")]), [])
+        self.assertEqual(
+            votes(
+                [
+                    mail("2026-05-20", "[VOTE] Release Apache Bar 0.2.0 (RC1)", "a"),
+                    mail(
+                        "2026-05-20T13:00",
+                        "Re: [VOTE] Release Apache Bar 0.2.0 (RC1)",
+                        "b",
+                        "a",
+                        body="Sorry, wrong list.",
+                    ),
+                ]
+            ),
+            [],
+        )
 
     def test_the_caller_may_write_the_name_differently(self):
-        self.assertEqual(states([mail("2026-05-20", "[VOTE] Foo 0.2.0 RC1", "a", sender="kim lee <k@x>"),
-                                 mail("2026-05-24", "Re: [VOTE] Foo 0.2.0 RC1", "b", "a", body="The vote has passed.")])[0][1], "result")
+        self.assertEqual(
+            states(
+                [
+                    mail("2026-05-20", "[VOTE] Foo 0.2.0 RC1", "a", sender="kim lee <k@x>"),
+                    mail("2026-05-24", "Re: [VOTE] Foo 0.2.0 RC1", "b", "a", body="The vote has passed."),
+                ]
+            )[0][1],
+            "result",
+        )
 
     def test_a_vote_without_a_version(self):
-        self.assertEqual(states([mail("2026-09-01", "[VOTE] Release parent pom and spi-fly"),
-                                 mail("2026-09-05", "[RESULT][VOTE] Release parent pom and spi-fly")])[0][1], "result")
+        self.assertEqual(
+            states(
+                [
+                    mail("2026-09-01", "[VOTE] Release parent pom and spi-fly"),
+                    mail("2026-09-05", "[RESULT][VOTE] Release parent pom and spi-fly"),
+                ]
+            )[0][1],
+            "result",
+        )
 
     def test_a_vote_is_never_a_release(self):
         v = votes([mail("2026-10-11", "[VOTE] 4.3.2 RC3"), mail("2026-10-15", "[RESULT][VOTE] 4.3.2 RC3")])[0]
@@ -279,53 +447,113 @@ class Votes(unittest.TestCase):
         self.assertEqual(states([mail("2026-12-09", "[VOTE] 3.9.3 RC1")], catalog=date(2026, 12, 17))[0][1], "open")
 
     def test_mails_without_a_message_id_are_not_one_thread(self):
-        first, second = mail("2026-05-01", "[VOTE] Release Foo 4.2.0 (RC1)"), mail("2026-05-02", "[VOTE] Release Foo Swift Client 0.8.0 (RC1)")
+        first, second = (
+            mail("2026-05-01", "[VOTE] Release Foo 4.2.0 (RC1)"),
+            mail("2026-05-02", "[VOTE] Release Foo Swift Client 0.8.0 (RC1)"),
+        )
         first["message-id"] = second["message-id"] = None
-        self.assertEqual(states([first, second, mail("2026-05-04", "[VOTE][RESULT] SPIP: External Lookup Join"),
-                                 mail("2026-05-05", "[VOTE][RESULT] Release Foo 4.2.0 (RC1)")]),
-                         [("Release Foo 4.2.0 (RC1)", "result"), ("Release Foo Swift Client 0.8.0 (RC1)", "no-result")])
+        self.assertEqual(
+            states(
+                [
+                    first,
+                    second,
+                    mail("2026-05-04", "[VOTE][RESULT] SPIP: External Lookup Join"),
+                    mail("2026-05-05", "[VOTE][RESULT] Release Foo 4.2.0 (RC1)"),
+                ]
+            ),
+            [("Release Foo 4.2.0 (RC1)", "result"), ("Release Foo Swift Client 0.8.0 (RC1)", "no-result")],
+        )
 
     def test_a_result_mail_that_says_the_vote_failed(self):
-        failed = [mail("2026-07-10", "[VOTE] Release Foo 5.0.9"), mail("2026-07-14", "[RESULT][VOTE] Release Foo 5.0.9", body="The vote has failed.")]
+        failed = [
+            mail("2026-07-10", "[VOTE] Release Foo 5.0.9"),
+            mail("2026-07-14", "[RESULT][VOTE] Release Foo 5.0.9", body="The vote has failed."),
+        ]
         self.assertEqual(states(failed)[0][1], "cancelled")
         self.assertEqual(states(failed, released=[("foo", "5.0.9", "2026-07-15")])[0][1], "published")
 
     def test_a_marked_mail_counts_more_than_words_in_a_reply(self):
         start = "[VOTE] [RELEASE] Foo 24.09.06 - Second attempt"
-        self.assertEqual(states([
-            mail("2026-05-10", start, "a"), mail("2026-05-13T01:00", "Re: " + start, "b", "a", body="Let's cancel the vote."),
-            mail("2026-05-13T02:00", "[CANCEL] " + start), mail("2026-05-14", "[VOTE] [RELEASE] Foo 24.09.06 - Third attempt"),
-            mail("2026-05-18", "[RESULT] [VOTE] [RELEASE] Foo 24.09.06 - Third attempt")], released=[("foo", "24.09.06", "2026-05-18")]),
-            [("Foo 24.09.06 - Second attempt", "cancelled"), ("Foo 24.09.06 - Third attempt", "result")])
+        self.assertEqual(
+            states(
+                [
+                    mail("2026-05-10", start, "a"),
+                    mail("2026-05-13T01:00", "Re: " + start, "b", "a", body="Let's cancel the vote."),
+                    mail("2026-05-13T02:00", "[CANCEL] " + start),
+                    mail("2026-05-14", "[VOTE] [RELEASE] Foo 24.09.06 - Third attempt"),
+                    mail("2026-05-18", "[RESULT] [VOTE] [RELEASE] Foo 24.09.06 - Third attempt"),
+                ],
+                released=[("foo", "24.09.06", "2026-05-18")],
+            ),
+            [("Foo 24.09.06 - Second attempt", "cancelled"), ("Foo 24.09.06 - Third attempt", "result")],
+        )
 
     def test_copies_from_a_github_issue_are_one_vote(self):
-        self.assertEqual(states([
-            mail("2026-02-01", "[VOTE] Release Foo FFI v0.1.9-rc2 [foo-ffi]"), mail("2026-02-01T13:00", "[VOTE] Release Foo FFI v0.1.9-rc2 (Issue #473)"),
-            mail("2026-02-05", "[RESULT][VOTE] Release Foo FFI v0.1.9-rc2 (Issue #473)"),
-            mail("2026-02-06", "[VOTE] Release Foo FFI v0.1.9-rc2 (Issue #473)", "late")]), [("Release Foo FFI v0.1.9-rc2", "result")])
+        self.assertEqual(
+            states(
+                [
+                    mail("2026-02-01", "[VOTE] Release Foo FFI v0.1.9-rc2 [foo-ffi]"),
+                    mail("2026-02-01T13:00", "[VOTE] Release Foo FFI v0.1.9-rc2 (Issue #473)"),
+                    mail("2026-02-05", "[RESULT][VOTE] Release Foo FFI v0.1.9-rc2 (Issue #473)"),
+                    mail("2026-02-06", "[VOTE] Release Foo FFI v0.1.9-rc2 (Issue #473)", "late"),
+                ]
+            ),
+            [("Release Foo FFI v0.1.9-rc2", "result")],
+        )
 
     def test_a_reminder_is_not_a_vote(self):
         self.assertEqual(states([mail("2026-02-01", "[VOTE REMINDER] Release Foo 0.59.2-rc.1 on ATR")]), [])
 
     def test_a_result_without_the_version(self):
-        self.assertEqual(states([mail("2026-02-01", "[VOTE] Apache Foo Extras 1.0.0 RC1"), mail("2026-02-02", "[VOTE] Apache Foo Tools 1.0.0 RC1"),
-                                 mail("2026-02-05", "[RESULT] [VOTE] Apache Foo Extras  RC1")]),
-                         [("Apache Foo Extras 1.0.0 RC1", "result"), ("Apache Foo Tools 1.0.0 RC1", "no-result")])
+        self.assertEqual(
+            states(
+                [
+                    mail("2026-02-01", "[VOTE] Apache Foo Extras 1.0.0 RC1"),
+                    mail("2026-02-02", "[VOTE] Apache Foo Tools 1.0.0 RC1"),
+                    mail("2026-02-05", "[RESULT] [VOTE] Apache Foo Extras  RC1"),
+                ]
+            ),
+            [("Apache Foo Extras 1.0.0 RC1", "result"), ("Apache Foo Tools 1.0.0 RC1", "no-result")],
+        )
 
     def test_a_vote_that_was_closed_without_an_outcome(self):
-        first = [mail("2026-05-01", "[VOTE] 4.3.0 RC0", "a"), mail("2026-05-02", "Re: [VOTE] 4.3.0 RC0", "b", "a", body="Let's move on, this vote is now closed.")]
+        first = [
+            mail("2026-05-01", "[VOTE] 4.3.0 RC0", "a"),
+            mail("2026-05-02", "Re: [VOTE] 4.3.0 RC0", "b", "a", body="Let's move on, this vote is now closed."),
+        ]
         self.assertEqual(states(first)[0][1], "result")
         self.assertEqual(states([*first, mail("2026-05-03", "[VOTE] 4.3.0 RC1")])[0][1], "replaced")
 
     def test_a_clear_cancel_wins_over_a_release_date(self):
-        self.assertEqual(states([mail("2026-05-26", "[VOTE] Release Foo 3.2.2 from 3.2.2rc2", "a"),
-                                 mail("2026-05-27", "Re: [VOTE] Release Foo 3.2.2 from 3.2.2rc2", "b", "a", body="I am cancelling this vote due to a display issue.")],
-                                released=[("foo", "3.2.2", "2026-06-05")])[0][1], "cancelled")
+        self.assertEqual(
+            states(
+                [
+                    mail("2026-05-26", "[VOTE] Release Foo 3.2.2 from 3.2.2rc2", "a"),
+                    mail(
+                        "2026-05-27",
+                        "Re: [VOTE] Release Foo 3.2.2 from 3.2.2rc2",
+                        "b",
+                        "a",
+                        body="I am cancelling this vote due to a display issue.",
+                    ),
+                ],
+                released=[("foo", "3.2.2", "2026-06-05")],
+            )[0][1],
+            "cancelled",
+        )
 
     def test_a_second_result_mail_does_not_close_an_older_vote(self):
-        self.assertEqual(states([mail("2026-02-01", "[VOTE] Foo 1.2.0 RC8"), mail("2026-02-10", "[VOTE] Foo 1.2.0 RC11"),
-                                 mail("2026-02-14", "[RESULT][VOTE] Foo 1.2.0"), mail("2026-02-15", "[RESULT][VOTE] Foo 1.2.0")]),
-                         [("Foo 1.2.0 RC8", "replaced"), ("Foo 1.2.0 RC11", "result")])
+        self.assertEqual(
+            states(
+                [
+                    mail("2026-02-01", "[VOTE] Foo 1.2.0 RC8"),
+                    mail("2026-02-10", "[VOTE] Foo 1.2.0 RC11"),
+                    mail("2026-02-14", "[RESULT][VOTE] Foo 1.2.0"),
+                    mail("2026-02-15", "[RESULT][VOTE] Foo 1.2.0"),
+                ]
+            ),
+            [("Foo 1.2.0 RC8", "replaced"), ("Foo 1.2.0 RC11", "result")],
+        )
 
     def test_the_release_date_must_be_of_the_same_component(self):
         start = [mail("2026-12-24", "[VOTE] Release Foo Kafka 2.0.0 (RC1)")]
@@ -334,14 +562,35 @@ class Votes(unittest.TestCase):
         self.assertEqual(states(start, released=[("foo-jms", "2.0.0", "2026-12-25")])[0][1], "open")
 
     def test_the_next_candidate_may_add_a_word_to_the_name(self):
-        self.assertEqual(states([mail("2026-10-06", "[VOTE] Release Apache Foo MCP 0.1.0 RC1"), mail("2026-12-08", "[VOTE] Release Apache Foo MCP Server 0.1.0 (RC2)")]),
-                         [("Release Apache Foo MCP 0.1.0 RC1", "replaced"), ("Release Apache Foo MCP Server 0.1.0 (RC2)", "no-result")])
-        main = votes([mail("2026-08-01", "[VOTE] Release Apache Foo 5.0.10"), mail("2026-09-01", "[VOTE] Release Apache Foo Analytics 0.5.0")])[-1]
+        self.assertEqual(
+            states(
+                [
+                    mail("2026-10-06", "[VOTE] Release Apache Foo MCP 0.1.0 RC1"),
+                    mail("2026-12-08", "[VOTE] Release Apache Foo MCP Server 0.1.0 (RC2)"),
+                ]
+            ),
+            [
+                ("Release Apache Foo MCP 0.1.0 RC1", "replaced"),
+                ("Release Apache Foo MCP Server 0.1.0 (RC2)", "no-result"),
+            ],
+        )
+        main = votes(
+            [
+                mail("2026-08-01", "[VOTE] Release Apache Foo 5.0.10"),
+                mail("2026-09-01", "[VOTE] Release Apache Foo Analytics 0.5.0"),
+            ]
+        )[-1]
         self.assertEqual((main["state"], main["followed"]), ("no-result", False))
 
     def test_followed(self):
-        v = votes([mail("2026-08-01", "[VOTE] Release Foo Bar 1.0.0"), mail("2026-08-02", "[CANCEL][VOTE] Release Foo Bar 1.0.0"),
-                   mail("2026-09-01", "[VOTE] Release Foo Bar 1.0.1"), mail("2026-09-05", "[RESULT][VOTE] Release Foo Bar 1.0.1")])
+        v = votes(
+            [
+                mail("2026-08-01", "[VOTE] Release Foo Bar 1.0.0"),
+                mail("2026-08-02", "[CANCEL][VOTE] Release Foo Bar 1.0.0"),
+                mail("2026-09-01", "[VOTE] Release Foo Bar 1.0.1"),
+                mail("2026-09-05", "[RESULT][VOTE] Release Foo Bar 1.0.1"),
+            ]
+        )
         self.assertEqual([(x["state"], x["followed"]) for x in v], [("result", False), ("cancelled", True)])
 
     def test_same_vote_on_two_lists_is_one(self):
@@ -357,7 +606,9 @@ class Votes(unittest.TestCase):
 
 class Gaps(unittest.TestCase):
     def test_usual_gap(self):
-        c = R.cadence(["2026-01-01", "2026-01-03", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-05-01"], TODAY)
+        c = R.cadence(
+            ["2026-01-01", "2026-01-03", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-05-01"], TODAY
+        )
         self.assertEqual((c["releases"], c["usual_gap_days"], c["last"]), (5, 30, "2026-05-01"))
 
     def test_too_few(self):
@@ -368,18 +619,32 @@ class Gaps(unittest.TestCase):
 
 class Files(unittest.TestCase):
     def test_companions(self):
-        doc = {"status": "released", "released": "2023-01-13T00:00:00Z", "artifacts": [
-            {"artifact_path": "a.tgz", "signature_path": "a.tgz.asc", "checksum_path": "a.tgz.sha512"},
-            {"artifact_path": "b.tgz", "signature_path": None, "checksum_path": "b.tgz.md5"},
-            {"artifact_path": "c.tgz", "signature_path": "c.tgz.sig", "checksum_path": None},
-            {"artifact_path": "d.tgz", "signature_path": "d.tgz.asc", "checksum_path": "d.tgz.mds"}]}
+        doc = {
+            "status": "released",
+            "released": "2023-01-13T00:00:00Z",
+            "artifacts": [
+                {"artifact_path": "a.tgz", "signature_path": "a.tgz.asc", "checksum_path": "a.tgz.sha512"},
+                {"artifact_path": "b.tgz", "signature_path": None, "checksum_path": "b.tgz.md5"},
+                {"artifact_path": "c.tgz", "signature_path": "c.tgz.sig", "checksum_path": None},
+                {"artifact_path": "d.tgz", "signature_path": "d.tgz.asc", "checksum_path": "d.tgz.mds"},
+            ],
+        }
         got = R.check_release(doc)
         self.assertEqual(got["packages"], 4)
-        self.assertEqual(got["problems"], {"no_signature": ["b.tgz", "c.tgz"], "no_checksum": ["c.tgz"], "old_checksum": ["b.tgz"]})
+        self.assertEqual(
+            got["problems"], {"no_signature": ["b.tgz", "c.tgz"], "no_checksum": ["c.tgz"], "old_checksum": ["b.tgz"]}
+        )
 
     def test_pom_files_are_not_packages(self):
-        self.assertEqual(R.check_release({"status": "released", "artifacts": [
-            {"artifact_path": "a.pom", "signature_path": None, "checksum_path": None}]})["packages"], 0)
+        self.assertEqual(
+            R.check_release(
+                {
+                    "status": "released",
+                    "artifacts": [{"artifact_path": "a.pom", "signature_path": None, "checksum_path": None}],
+                }
+            )["packages"],
+            0,
+        )
 
     def test_an_unexpected_file_is_an_error(self):
         with self.assertRaises(ValueError):
@@ -408,9 +673,20 @@ class Web:
             hit = [m for m in self.mails if word in m["subject"].lower()]
             return {"emails": hit or {}, "hits": len(hit)}
         if "/api/catalog/project/" in url:
-            return {"versions": [{"version": v, "status": "released", "released": f"{d}T00:00:00Z",
-                    "artifacts": [{"artifact_path": "a.tgz", "signature_path": None, "checksum_path": "a.tgz.sha512"}]}
-                    for p, v, d in self.releases if url.endswith(f"/{p}") and v != "gone"]}
+            return {
+                "versions": [
+                    {
+                        "version": v,
+                        "status": "released",
+                        "released": f"{d}T00:00:00Z",
+                        "artifacts": [
+                            {"artifact_path": "a.tgz", "signature_path": None, "checksum_path": "a.tgz.sha512"}
+                        ],
+                    }
+                    for p, v, d in self.releases
+                    if url.endswith(f"/{p}") and v != "gone"
+                ]
+            }
         raise AssertionError(url)
 
 
@@ -425,8 +701,18 @@ class Projects(unittest.TestCase):
             self.assertEqual(json.loads((Path(d) / "foo.json").read_text()), doc)
         self.assertEqual((doc["schema"], doc["status"]), (1, "ok"))
         self.assertEqual(doc["votes"]["list"][0]["state"], "published")
-        self.assertEqual(doc["files"]["no_signature"], [{"release": "foo 1.0.0", "released": "2026-10-20", "count": 1, "files": ["a.tgz"],
-                                                         "source": "https://release-catalog.apache.org/foo/1.0.0/"}])
+        self.assertEqual(
+            doc["files"]["no_signature"],
+            [
+                {
+                    "release": "foo 1.0.0",
+                    "released": "2026-10-20",
+                    "count": 1,
+                    "files": ["a.tgz"],
+                    "source": "https://release-catalog.apache.org/foo/1.0.0/",
+                }
+            ],
+        )
         self.assertEqual(doc["cadence"]["last"], "2026-10-20")
 
     def test_no_current_release_is_not_a_clean_check(self):
@@ -457,6 +743,7 @@ class Projects(unittest.TestCase):
             if "stats.lua" in url:
                 return {"emails": {}, "hits": 0}
             raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+
         with tempfile.TemporaryDirectory() as d:
             doc = R.update_project("foo", "Foo", listed([]), Path(d), web, TODAY, TODAY)
         self.assertEqual((doc["status"], doc["files"]["status"]), ("ok", "missing"))
@@ -465,7 +752,9 @@ class Projects(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.run_one(Web([mail("2026-10-11", "[VOTE] 1.0.0 RC1")]), Path(d), date(2026, 12, 20))
             doc = self.run_one(Web(down=["lists.apache.org"]), Path(d))
-        self.assertEqual((doc["votes"]["status"], doc["votes"]["checked"], len(doc["votes"]["list"])), ("degraded", "2026-12-20", 1))
+        self.assertEqual(
+            (doc["votes"]["status"], doc["votes"]["checked"], len(doc["votes"]["list"])), ("degraded", "2026-12-20", 1)
+        )
 
     def test_later_runs_ask_only_for_new_mail(self):
         with tempfile.TemporaryDirectory() as d:
@@ -475,8 +764,13 @@ class Projects(unittest.TestCase):
         self.assertIn("dfr%3D2026-12-15%7Cdto%3D2026-12-27", next(u for u in web.asked if "stats.lua" in u))
 
     def test_before_no_result_the_last_mails_are_read_in_full_once(self):
-        web = Web([mail("2026-10-11", "[VOTE] 9.0.0 RC1", "a"), mail("2026-10-15", "Re: [VOTE] 9.0.0 RC1", "b", "a", body="Hello all"),
-                   mail("2026-10-16", "Re: [VOTE] 9.0.0 RC1", "c", "a", sender="Ann <a@x>", body="Thanks")])
+        web = Web(
+            [
+                mail("2026-10-11", "[VOTE] 9.0.0 RC1", "a"),
+                mail("2026-10-15", "Re: [VOTE] 9.0.0 RC1", "b", "a", body="Hello all"),
+                mail("2026-10-16", "Re: [VOTE] 9.0.0 RC1", "c", "a", sender="Ann <a@x>", body="Thanks"),
+            ]
+        )
         web.bodies = {"b": "Hello all\n\nThe vote has passed.", "c": "Thanks"}
         with tempfile.TemporaryDirectory() as d:
             first = self.run_one(web, Path(d))
@@ -486,7 +780,10 @@ class Projects(unittest.TestCase):
         self.assertFalse([u for u in web.asked if "email.lua" in u])
 
     def test_a_vote_whose_mails_could_not_be_read_marks_the_part(self):
-        web = Web([mail("2026-10-11", "[VOTE] 9.0.0 RC1", "a"), mail("2026-10-15", "Re: [VOTE] 9.0.0 RC1", "b", "a")], down=["email.lua"])
+        web = Web(
+            [mail("2026-10-11", "[VOTE] 9.0.0 RC1", "a"), mail("2026-10-15", "Re: [VOTE] 9.0.0 RC1", "b", "a")],
+            down=["email.lua"],
+        )
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(self.run_one(web, Path(d))["votes"]["status"], "degraded")
 
@@ -507,7 +804,9 @@ class Projects(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.run_one(Web(), Path(d), date(2026, 12, 20))
             doc = self.run_one(Web(down=["/api/catalog/"]), Path(d))
-        self.assertEqual((doc["files"]["status"], doc["files"]["unread"], len(doc["files"]["no_signature"])), ("degraded", 0, 1))
+        self.assertEqual(
+            (doc["files"]["status"], doc["files"]["unread"], len(doc["files"]["no_signature"])), ("degraded", 0, 1)
+        )
 
     def test_no_answer_from_atr_keeps_old_data(self):
         with tempfile.TemporaryDirectory() as d:
@@ -523,7 +822,9 @@ class Projects(unittest.TestCase):
             cache = json.loads(path.read_text())
             cache["released"]["list"] = [["foo", "1.0.0", "2026-10-20"]]
             path.write_text(json.dumps(cache))
-            doc = R.update_project("foo", "Foo", None, Path(d), Web([mail("2026-10-11", "[VOTE] 1.0.0 RC1")]), TODAY, None)
+            doc = R.update_project(
+                "foo", "Foo", None, Path(d), Web([mail("2026-10-11", "[VOTE] 1.0.0 RC1")]), TODAY, None
+            )
         self.assertEqual(doc["votes"]["list"][0]["state"], "published")
 
 
@@ -537,24 +838,48 @@ class AtrIndex(unittest.TestCase):
         self.addCleanup(setattr, R, "ATR_ROWS", R.ATR_ROWS)
         R.ATR_ROWS = 2
         row = lambda p, v, d, archived=False, resolved=None, thread=None: {
-            "key": f"{p}-{v}", "project_key": p, "version": v, "released": f"{d}T00:00:00Z", "is_archived": archived,
-            "vote_resolved": resolved, "vote_thread_url": thread}
+            "key": f"{p}-{v}",
+            "project_key": p,
+            "version": v,
+            "released": f"{d}T00:00:00Z",
+            "is_archived": archived,
+            "vote_resolved": resolved,
+            "vote_thread_url": thread,
+        }
         self.thread = "https://lists.apache.org/thread/g2p7trpwxc5sf0m4fqbzv6j4yyolq0gm"
-        self.rows = [row("logging-flume-http", "2.0.0", "2026-12-25", False, "2026-12-25T21:17:49.395612Z", self.thread),
-                     row("samza", "1.8.0", "2023-01-13"), row("samza", "1.5.1", "2020-08-28", True)]
+        self.rows = [
+            row("logging-flume-http", "2.0.0", "2026-12-25", False, "2026-12-25T21:17:49.395612Z", self.thread),
+            row("samza", "1.8.0", "2023-01-13"),
+            row("samza", "1.5.1", "2020-08-28", True),
+        ]
 
     def fetch(self, url):
         self.asked.append(url)
         if url.endswith("/api/projects/list"):
-            return {"projects": [{"key": "samza", "committee_key": "samza"}, {"key": "logging-flume-http", "committee_key": "logging"}]}
+            return {
+                "projects": [
+                    {"key": "samza", "committee_key": "samza"},
+                    {"key": "logging-flume-http", "committee_key": "logging"},
+                ]
+            }
         start = int(url.split("offset=")[1])
-        return {"count": len(self.rows), "data": self.rows[start:start + 2]}
+        return {"count": len(self.rows), "data": self.rows[start : start + 2]}
 
     def test_all_pages_are_read_and_kept_for_the_day(self):
         got = R.atr_index(self.fetch, self.dir, TODAY)
-        self.assertEqual(got["samza"], {"released": [("samza", "1.8.0", "2023-01-13", None, None), ("samza", "1.5.1", "2020-08-28", None, None)],
-                                        "current": [("samza", "1.8.0")]})
-        self.assertEqual(got["logging"]["released"], [("logging-flume-http", "2.0.0", "2026-12-25", "2026-12-25", self.thread)])
+        self.assertEqual(
+            got["samza"],
+            {
+                "released": [
+                    ("samza", "1.8.0", "2023-01-13", None, None),
+                    ("samza", "1.5.1", "2020-08-28", None, None),
+                ],
+                "current": [("samza", "1.8.0")],
+            },
+        )
+        self.assertEqual(
+            got["logging"]["released"], [("logging-flume-http", "2.0.0", "2026-12-25", "2026-12-25", self.thread)]
+        )
         self.assertEqual(len(self.asked), 3)
         self.assertEqual(R.atr_index(self.fetch, self.dir, TODAY), got)
         self.assertEqual(len(self.asked), 3)

@@ -50,7 +50,7 @@ from cache_folder import TOP, add_cache_option, cache_folder
 
 METRICS = "https://projects.apache.org/metrics/data/"
 FILES = re.compile(r"_cache/(?:committees|releases)\.json|[a-z0-9-]+(?:_git)?\.json")
-FIRST = ("_cache/committees.json", "_cache/releases.json")     # every page needs these
+FIRST = ("_cache/committees.json", "_cache/releases.json")  # every page needs these
 USER_AGENT = "asf-director-packet/0.1"
 
 
@@ -59,8 +59,8 @@ class Metrics:
 
     def __init__(self, folder: Path, access: Access):
         self.folder, self.access = folder, access
-        self.asked = {}                 # file name -> None, or why there is no new copy
-        self.turn = threading.Lock()    # Access takes one request at a time
+        self.asked = {}  # file name -> None, or why there is no new copy
+        self.turn = threading.Lock()  # Access takes one request at a time
 
     def refresh(self, name: str) -> str | None:
         """Bring the copy up to date. Returns why that failed. An older copy then stays in use."""
@@ -71,7 +71,7 @@ class Metrics:
                     self.asked[name] = None
                 except (OSError, ValueError, HTTPException) as e:
                     self.asked[name] = f"HTTP {e.code}" if isinstance(e, HTTPError) else str(e)
-                    if self.asked[name] != "HTTP 404":     # normal for a project without repositories
+                    if self.asked[name] != "HTTP 404":  # normal for a project without repositories
                         print(f"{METRICS}{name}: {self.asked[name]}", file=sys.stderr)
             return self.asked[name]
 
@@ -86,7 +86,7 @@ class Metrics:
             if e.code == 304:
                 return
             raise
-        json.loads(answer.body)     # an error page must not replace good data
+        json.loads(answer.body)  # an error page must not replace good data
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f".{path.name}.tmp")
         tmp.write_bytes(answer.body)
@@ -103,7 +103,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(TOP), **kwargs)
 
     def translate_path(self, path):
-        inside = Path(super().translate_path(path)).relative_to(TOP).parts     # without any ".."
+        inside = Path(super().translate_path(path)).relative_to(TOP).parts  # without any ".."
         return str(self.root.joinpath(*inside[1:]) if inside[:1] == ("cache",) else TOP.joinpath(*inside))
 
     def send_head(self):
@@ -119,7 +119,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def end_headers(self):
-        self.send_header("Cache-Control", "no-cache")     # a reload shows newly collected data
+        self.send_header("Cache-Control", "no-cache")  # a reload shows newly collected data
         self.send_header("X-Director-Packet", "1")
         super().end_headers()
 
@@ -137,7 +137,10 @@ def main(argv=None) -> int:
     metrics = Metrics(folder, Access(USER_AGENT, respect_disallow=args.respect_disallow))
     server = ThreadingHTTPServer(("127.0.0.1", args.port), partial(Handler, root=folder.parent, metrics=metrics))
     server.daemon_threads = True
-    print(f"Open http://localhost:{server.server_port}/packet/ and press Ctrl+C here to stop.\nCollected data: {folder.parent}", flush=True)
+    print(
+        f"Open http://localhost:{server.server_port}/packet/ and press Ctrl+C here to stop.\nCollected data: {folder.parent}",
+        flush=True,
+    )
     threading.Thread(target=lambda: [metrics.refresh(name) for name in FIRST], daemon=True).start()
     try:
         server.serve_forever()

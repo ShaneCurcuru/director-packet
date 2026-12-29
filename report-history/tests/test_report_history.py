@@ -40,8 +40,10 @@ QUIET = "No new committers. Last addition was Cy D on 2024-04-21."
 def page(*meetings, decisions=""):
     out = '<h2 id="decisions">x</h2><table>' + decisions + '</table><h2 id="reports">Reports</h2>'
     for day, body in meetings:
-        out += (f'<h3 id="{day}"><a href="2026/m.html#section-7">{day}</a> &mdash; Pat Q'
-                f'<a class="headerlink" href="#x">&para;</a></h3>\n<pre>{body}</pre>')
+        out += (
+            f'<h3 id="{day}"><a href="2026/m.html#section-7">{day}</a> &mdash; Pat Q'
+            f'<a class="headerlink" href="#x">&para;</a></h3>\n<pre>{body}</pre>'
+        )
     return out + "<footer>"
 
 
@@ -68,8 +70,10 @@ class Parsing(unittest.TestCase):
     def test_state_words(self):
         for words, key, level in [
             ("Ongoing, with low activity; trending towards Dormant.", "ongoing", "low"),
-            ("[Ongoing]", "ongoing", None), ("At risk", "at-risk", None),
-            ("Ongoing (high)", "ongoing", "high"), ("Superb", None, None),
+            ("[Ongoing]", "ongoing", None),
+            ("At risk", "at-risk", None),
+            ("Ongoing (high)", "ongoing", "high"),
+            ("Superb", None, None),
         ]:
             got = R.declared_state(f"Current project status: {words}\nIssues for the board: none")
             self.assertEqual((got["key"], got["level"]), (key, level), words)
@@ -99,8 +103,10 @@ class Parsing(unittest.TestCase):
             R.parse_project("<html>maintenance</html>")
 
     def test_index(self):
-        idx = ('<h2 id="committees"></h2><a href="HTTP_Server.html">HTTP Server</a><a href="Lucene_Net.html">Lucene.Net</a>'
-               '<a href="X.html">Sponsor Relations</a><h2 id="podlings">')
+        idx = (
+            '<h2 id="committees"></h2><a href="HTTP_Server.html">HTTP Server</a><a href="Lucene_Net.html">Lucene.Net</a>'
+            '<a href="X.html">Sponsor Relations</a><h2 id="podlings">'
+        )
         self.assertEqual(sorted(R.parse_index(idx)), ["httpd", "lucenenet"])
 
     def test_similarity_ignores_generated_parts(self):
@@ -127,18 +133,27 @@ class Rules(unittest.TestCase):
             self.assertTrue(theme["looks_for"] and theme["label"])
 
     def test_themes_are_quoted_and_generated_parts_ignored(self):
-        text = report(activity="We see a lack of\nactive committers. All else is fine.\n- Is there a lack of reviewers?")
-        self.assertEqual(R.find_themes("foo", text),
-                         [{"id": "few-people", "quote": "We see a lack of active committers."}])
+        text = report(
+            activity="We see a lack of\nactive committers. All else is fine.\n- Is there a lack of reviewers?"
+        )
+        self.assertEqual(
+            R.find_themes("foo", text), [{"id": "few-people", "quote": "We see a lack of active committers."}]
+        )
         self.assertEqual(R.find_themes("incubator", text), [])
         self.assertEqual(R.find_themes("foo", "## Description:\nHome for a lack of committers."), [])
 
     def test_board_issue(self):
         def words(s):
             return R.board_issue(f"Current project status: Ongoing\n{s}\n\n## Membership Data:\nx")
-        for s in ("Issues for the board: none", "Issues for the board:\n\nThere are no issues requiring board attention.",
-                  "## Issues for the board\nN/A", "Issues for the board: Not at this time",
-                  "Issues for the board: None. We graduated in August.", "Issues for the board:"):
+
+        for s in (
+            "Issues for the board: none",
+            "Issues for the board:\n\nThere are no issues requiring board attention.",
+            "## Issues for the board\nN/A",
+            "Issues for the board: Not at this time",
+            "Issues for the board: None. We graduated in August.",
+            "Issues for the board:",
+        ):
             self.assertFalse(words(s)["raised"], s)
         got = words("Issues for the board: Our chair stepped down.\nWe need advice.")
         self.assertEqual(got, {"raised": True, "words": "Our chair stepped down. We need advice."})
@@ -152,14 +167,20 @@ class Rules(unittest.TestCase):
     def test_recurring_needs_two_of_the_newest_four(self):
         def m(day, *ids):
             return {"date": day, "source": day, "themes": [{"id": i, "quote": i} for i in ids]}
+
         got = R.recurring("foo", [m("5", "chair"), m("4"), m("3", "chair", "future"), m("2"), m("1", "future")])
-        self.assertEqual([(r["id"], [x["date"] for x in r["reports"]], r["of"]) for r in got], [("chair", ["5", "3"], 4)])
+        self.assertEqual(
+            [(r["id"], [x["date"] for x in r["reports"]], r["of"]) for r in got], [("chair", ["5", "3"], 4)]
+        )
 
 
 class Facts(unittest.TestCase):
     def test_stated_release(self):
         for text, want in [
-            ("Recent releases:\n- Foo 1.2.0 was released on 2026-05-01.\n- Foo 1.1 was released on 2026-01-01.", ("Foo 1.2.0", "2026-05-01")),
+            (
+                "Recent releases:\n- Foo 1.2.0 was released on 2026-05-01.\n- Foo 1.1 was released on 2026-01-01.",
+                ("Foo 1.2.0", "2026-05-01"),
+            ),
             ("Last Foo release was 1.4.0 on Nov 4, 2024", ("1.4.0", "2024-11-04")),
             ("- Foo 6.1 (2026-06-15) [1]", ("Foo 6.1", "2026-06-15")),
             ("We released Foo 2.0 on 3 March 2026.", ("Foo 2.0", "2026-03-03")),
@@ -172,6 +193,7 @@ class Facts(unittest.TestCase):
     def test_late_reports(self):
         def kinds(**days):
             return [{"date": d.replace("d", "").replace("_", "-"), "kind": k} for d, k in days.items()]
+
         got = R.mark_late(kinds(d2026_01_21="missing", d2026_02_18="missing", d2026_03_18="report"))
         self.assertEqual(got["2026-03-18"], {"late": {"due": "2026-01-21", "months": 2}})
         self.assertEqual(got["2026-01-21"], {"filed": "2026-03-18"})
@@ -186,8 +208,12 @@ class Facts(unittest.TestCase):
         self.assertEqual(R.new_sentences(new, old), ["A summit is planned for the spring."])
 
     def test_output_has_the_new_fields(self):
-        cache = {**R.parse_project(page(("2026-09-16", report(activity="A summit is planned for spring.")),
-                                        ("2026-06-17", report()))), "checked": "x"}
+        cache = {
+            **R.parse_project(
+                page(("2026-09-16", report(activity="A summit is planned for spring.")), ("2026-06-17", report()))
+            ),
+            "checked": "x",
+        }
         doc = R.build_output("foo", "Foo", "u", cache, "ok", TODAY)
         self.assertEqual((doc["changes"]["from"], doc["changes"]["to"]), ("2026-06-17", "2026-09-16"))
         self.assertEqual(doc["changes"]["sentences"], ["A summit is planned for spring."])
@@ -207,6 +233,7 @@ class Cache(unittest.TestCase):
             if isinstance(reply, Exception):
                 raise reply
             return reply
+
         return R.update_project("foo", ENTRY, self.dir, fetch, TODAY)
 
     def test_unchanged_page_is_not_parsed_again(self):
@@ -217,8 +244,7 @@ class Cache(unittest.TestCase):
 
     def test_failure_keeps_old_data_and_says_so(self):
         self.run_with((200, page(("2026-09-16", report())), "t"))
-        for bad in (OSError("down"), (200, "<html>maintenance</html>", "t2"),
-                    (200, '<h2 id="reports">', "t3")):
+        for bad in (OSError("down"), (200, "<html>maintenance</html>", "t2"), (200, '<h2 id="reports">', "t3")):
             doc = self.run_with(bad)
             self.assertEqual((doc["status"], len(doc["meetings"])), ("degraded", 1))
         self.assertEqual(json.loads((self.dir / "_cache/foo.json").read_text())["etag"], "t")

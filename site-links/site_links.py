@@ -67,18 +67,37 @@ SCAN = "https://whimsy.apache.org/public/site-scan.json"
 SCAN_PAGE = "https://whimsy.apache.org/site/project/"
 COMMITTEES = "https://projects.apache.org/metrics/data/_cache/committees.json"
 POLICY = "https://www.apache.org/foundation/marks/pmcs#navigation"
-SCHEMA = 1            # format of the files other modules read
-STALE_DAYS = 7        # the scan runs daily, so an older one has stopped
-PAGE_DAYS = 7         # read a homepage again after this long
-BROWSER_SECONDS = 600 # for one page: its scripts arrive one by one, with the wait between them
-NO_LINKS_IN = {"css", "png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "ico", "woff", "woff2", "ttf", "otf", "eot", "mp4", "webm", "map"}
-FEW_LINKS = 10        # a page with fewer links than this is probably built by a script
+SCHEMA = 1  # format of the files other modules read
+STALE_DAYS = 7  # the scan runs daily, so an older one has stopped
+PAGE_DAYS = 7  # read a homepage again after this long
+BROWSER_SECONDS = 600  # for one page: its scripts arrive one by one, with the wait between them
+NO_LINKS_IN = {
+    "css",
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "svg",
+    "webp",
+    "avif",
+    "ico",
+    "woff",
+    "woff2",
+    "ttf",
+    "otf",
+    "eot",
+    "mp4",
+    "webm",
+    "map",
+}
+FEW_LINKS = 10  # a page with fewer links than this is probably built by a script
 USER_AGENT = "asf-site-links/0.1"
 
 Page = namedtuple("Page", "url text headers")
 
 
 # --- The policy ---
+
 
 @once
 def policy() -> list[dict]:
@@ -91,8 +110,11 @@ def policy_link(link_id: str) -> dict:
 
 def goes_to_expected(link: dict, href: str, home: str) -> bool:
     """Whether an address is one the policy names. ``home`` is the project's homepage."""
-    hosts = {"{www}": r"(?:www\.)?apache\.org", "{asf}": r"(?:[\w-]+\.)*apache\.org",
-             "{home}": re.escape(urlsplit(home).netloc)}
+    hosts = {
+        "{www}": r"(?:www\.)?apache\.org",
+        "{asf}": r"(?:[\w-]+\.)*apache\.org",
+        "{home}": re.escape(urlsplit(home).netloc),
+    }
     for target in link["targets"]:
         for word, pattern in hosts.items():
             target = target.replace(word, pattern)
@@ -102,6 +124,7 @@ def goes_to_expected(link: dict, href: str, home: str) -> bool:
 
 
 # --- Reading a homepage ---
+
 
 class _Links(HTMLParser):
     def __init__(self):
@@ -148,6 +171,7 @@ def read_links(html: str, url: str) -> list[list[str]]:
 
 # --- Deciding ---
 
+
 def from_scan(link: dict, site: dict) -> dict | None:
     """What Whimsy recorded for a link, or None when it recorded nothing."""
     value = site[link["id"]]
@@ -184,12 +208,21 @@ def judge(site: dict, page: dict | None) -> list[dict]:
         if not hit:
             readable = page and (page.get("rendered") or len(page["links"]) >= FEW_LINKS)
             hit = {"state": "not_found" if readable else "unknown", "href": None, "seen_by": None}
-        rows.append({"id": link["id"], "label": link["label"], "required": link["required"], **hit,
-                     "expected": link["expected"], "policy": link.get("policy", POLICY)})
+        rows.append(
+            {
+                "id": link["id"],
+                "label": link["label"],
+                "required": link["required"],
+                **hit,
+                "expected": link["expected"],
+                "policy": link.get("policy", POLICY),
+            }
+        )
     return rows
 
 
 # --- Files ---
+
 
 def write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -201,14 +234,16 @@ def write_json(path: Path, data: dict) -> None:
 def read_json(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
 
 
 # --- Network ---
 
+
 def fetcher(access: Access):
     """fetch(url, etag) -> the page, or None when it has not changed since ``etag``."""
+
     def fetch(url: str, etag: str | None = None) -> Page | None:
         try:
             r = access.open(url, {"If-None-Match": etag} if etag else {})
@@ -217,6 +252,7 @@ def fetcher(access: Access):
                 return None
             raise
         return Page(r.url, r.body.decode("utf-8", "replace"), r.headers)
+
     return fetch
 
 
@@ -224,6 +260,7 @@ def relay(site: str, access: Access):
     """A web server on this computer that passes requests on to one website, through ``access``.
     So a browser that uses it reads robots.txt first and waits between requests, as we do.
     Style sheets, pictures and fonts have no links in them, so the site is not asked for them."""
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             kind = urlsplit(self.path).path.rsplit(".", 1)[-1].lower()
@@ -232,12 +269,14 @@ def relay(site: str, access: Access):
             try:
                 if not self.path.startswith("/"):
                     raise OSError("not a path")
-                with turn:     # Access takes one request at a time
+                with turn:  # Access takes one request at a time
                     r = access.open(site + self.path)
-                self.reply(200, r.headers.get("content-type", "text/html"), r.body.replace(site.encode(), here.encode()))
+                self.reply(
+                    200, r.headers.get("content-type", "text/html"), r.body.replace(site.encode(), here.encode())
+                )
             except HTTPError as e:
                 self.reply(e.code, "text/plain", b"")
-            except OSError as e:     # NotAllowed too
+            except OSError as e:  # NotAllowed too
                 self.reply(502, "text/plain", str(e).encode())
 
         def reply(self, code, kind, body):
@@ -263,6 +302,7 @@ def browser(path: str, access: Access):
 
     Chrome reads no robots.txt and does not wait, so it cannot reach the site, or any other
     apache.org host, by itself. It gets everything through relay()."""
+
     def render(url: str) -> Page:
         parts = urlsplit(url)
         site = f"{parts.scheme}://{parts.netloc}"
@@ -272,10 +312,21 @@ def browser(path: str, access: Access):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
             try:
                 done = subprocess.run(
-                    [path, "--headless", "--disable-gpu", f"--user-data-dir={profile}",
-                     f"--host-resolver-rules={rules}", f"--user-agent=Mozilla/5.0 (compatible; {USER_AGENT})",
-                     "--virtual-time-budget=10000", "--dump-dom", here + url[len(site):]],
-                    capture_output=True, timeout=BROWSER_SECONDS, check=True)
+                    [
+                        path,
+                        "--headless",
+                        "--disable-gpu",
+                        f"--user-data-dir={profile}",
+                        f"--host-resolver-rules={rules}",
+                        f"--user-agent=Mozilla/5.0 (compatible; {USER_AGENT})",
+                        "--virtual-time-budget=10000",
+                        "--dump-dom",
+                        here + url[len(site) :],
+                    ],
+                    capture_output=True,
+                    timeout=BROWSER_SECONDS,
+                    check=True,
+                )
             except subprocess.SubprocessError as e:
                 raise OSError(f"the browser failed: {type(e).__name__}") from e
             finally:
@@ -285,6 +336,7 @@ def browser(path: str, access: Access):
         if "<a" not in html.lower():
             raise OSError("the browser showed no links")
         return Page(url, html, {})
+
     return render
 
 
@@ -301,9 +353,11 @@ def load_scan(data_dir: Path, fetch) -> tuple[dict, str | None]:
         for name, entry in sites.items():
             if absent := [f for f in fields if f not in entry]:
                 raise ValueError(f"the scan of {name} has no field {', '.join(absent)}")
-        new = {"etag": got.headers.get("etag"),
-               "date": parsedate_to_datetime(got.headers["last-modified"]).date().isoformat(),
-               "sites": {k: {f: v[f] for f in fields} for k, v in sites.items()}}
+        new = {
+            "etag": got.headers.get("etag"),
+            "date": parsedate_to_datetime(got.headers["last-modified"]).date().isoformat(),
+            "sites": {k: {f: v[f] for f in fields} for k, v in sites.items()},
+        }
     except (OSError, ValueError, KeyError) as e:
         if not old:
             raise
@@ -315,8 +369,12 @@ def load_scan(data_dir: Path, fetch) -> tuple[dict, str | None]:
 def look(site: dict, pages: dict, pid: str, fetch, render, today: date) -> tuple[dict | None, str | None]:
     """(links on the homepage, why they are missing or old)."""
     old = pages.get(pid)
-    if (old and old["asked"] == site["uri"] and (old["rendered"] or not render)
-            and (today - date.fromisoformat(old["read"])).days < PAGE_DAYS):
+    if (
+        old
+        and old["asked"] == site["uri"]
+        and (old["rendered"] or not render)
+        and (today - date.fromisoformat(old["read"])).days < PAGE_DAYS
+    ):
         return old, None
     try:
         got = fetch(site["uri"])  # fails on an error page, which a browser would just show
@@ -324,18 +382,32 @@ def look(site: dict, pages: dict, pid: str, fetch, render, today: date) -> tuple
             got = render(got.url)
     except (OSError, ValueError) as e:
         return None, f"The homepage could not be read ({e})."
-    pages[pid] = {"asked": site["uri"], "url": got.url, "read": today.isoformat(),
-                  "rendered": bool(render), "links": read_links(got.text, got.url)}
+    pages[pid] = {
+        "asked": site["uri"],
+        "url": got.url,
+        "read": today.isoformat(),
+        "rendered": bool(render),
+        "links": read_links(got.text, got.url),
+    }
     return pages[pid], None
 
 
 # --- Output ---
 
-def build(pid: str, name: str, scan: dict, problem: str | None, pages: dict, fetch, render,
-          today: date) -> dict:
-    doc = {"schema": SCHEMA, "module": "site-links", "project": pid, "name": name, "status": "ok", "detail": None,
-           "checked": scan["date"], "covers": {"from": scan["date"], "to": scan["date"]},
-           "source": SCAN_PAGE + pid, "policy": POLICY}
+
+def build(pid: str, name: str, scan: dict, problem: str | None, pages: dict, fetch, render, today: date) -> dict:
+    doc = {
+        "schema": SCHEMA,
+        "module": "site-links",
+        "project": pid,
+        "name": name,
+        "status": "ok",
+        "detail": None,
+        "checked": scan["date"],
+        "covers": {"from": scan["date"], "to": scan["date"]},
+        "source": SCAN_PAGE + pid,
+        "policy": POLICY,
+    }
     site = scan["sites"].get(pid)
     if not site:
         return {**doc, "status": "missing", "detail": "this project is not in the scan"}
@@ -349,8 +421,13 @@ def build(pid: str, name: str, scan: dict, problem: str | None, pages: dict, fet
         notes.append(f"The scan has not been updated since {scan['date']}.")
     if page and any(x["state"] == "unknown" and x["required"] for x in links):
         notes.append("This homepage has very few links until a browser runs its scripts, so some could not be checked.")
-    return {**doc, "status": "degraded" if notes else "ok", "detail": " ".join(notes) or None,
-            "homepage_read": page and page["read"], "links": links}
+    return {
+        **doc,
+        "status": "degraded" if notes else "ok",
+        "detail": " ".join(notes) or None,
+        "homepage_read": page and page["read"],
+        "links": links,
+    }
 
 
 def update(names: dict, data_dir: Path, fetch, today: date, render=None) -> dict:
@@ -374,20 +451,26 @@ def main(argv=None) -> int:
     add_robots_option(ap)
     args = ap.parse_args(argv)
     data_dir = cache_folder("site-links", args.cache_dir)
-    access = Access(USER_AGENT, respect_disallow=args.respect_disallow)     # reads robots.txt first, and waits between requests
+    access = Access(
+        USER_AGENT, respect_disallow=args.respect_disallow
+    )  # reads robots.txt first, and waits between requests
     fetch = fetcher(access)
     names = {c["id"]: c.get("name", c["id"]) for c in json.loads(fetch(COMMITTEES).text)}
     unknown = [p for p in args.project or [] if p not in names]
     if unknown:
         print(f"not in the committee list: {', '.join(unknown)}", file=sys.stderr)
     wanted = {i: n for i, n in sorted(names.items()) if not args.project or i in args.project}
-    docs = update(wanted, data_dir, fetch, datetime.now(UTC).date(),
-                  browser(args.browser, access) if args.browser else None)
+    docs = update(
+        wanted, data_dir, fetch, datetime.now(UTC).date(), browser(args.browser, access) if args.browser else None
+    )
     for status in ("ok", "degraded", "missing"):
         print(f"{status}: {sum(d['status'] == status for d in docs.values())}")
     for link in policy():
         rows = [x for d in docs.values() for x in d.get("links", []) if x["id"] == link["id"]]
-        print(f"{link['id']}: " + ", ".join(f"{s} {sum(x['state'] == s for x in rows)}" for s in ("found", "other", "not_found", "unknown")))
+        print(
+            f"{link['id']}: "
+            + ", ".join(f"{s} {sum(x['state'] == s for x in rows)}" for s in ("found", "other", "not_found", "unknown"))
+        )
     return 1 if unknown else 0
 
 

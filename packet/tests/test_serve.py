@@ -51,12 +51,15 @@ class Serve(unittest.TestCase):
             if name not in self.files or headers.get("If-Modified-Since") == DATE:
                 raise HTTPError(url, 304 if name in self.files else 404, "", Message(), io.BytesIO())
             return Answer(url, 200, {"last-modified": DATE}, self.files[name])
+
         self.send = send
         self.start()
 
     def start(self):
         access = Access("asf-test", send=self.send, sleep=self.waits.append, shared=None)
-        server = S.ThreadingHTTPServer(("127.0.0.1", 0), partial(S.Handler, root=self.root, metrics=S.Metrics(self.root / "metrics", access)))
+        server = S.ThreadingHTTPServer(
+            ("127.0.0.1", 0), partial(S.Handler, root=self.root, metrics=S.Metrics(self.root / "metrics", access))
+        )
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -80,7 +83,14 @@ class Serve(unittest.TestCase):
     def test_nothing_outside_is_shown(self):
         (self.root.parent / "secret").write_text("x")
         self.root.mkdir()
-        for path in ("/cache/../secret", "/cache/%2e%2e/secret", "/../secret", "/cache/../../secret", "/cache/", "/settings/"):
+        for path in (
+            "/cache/../secret",
+            "/cache/%2e%2e/secret",
+            "/../secret",
+            "/cache/../../secret",
+            "/cache/",
+            "/settings/",
+        ):
             self.assertEqual(self.code(path), 404, path)
 
     def test_metrics_are_asked_for_once_with_a_wait_and_keep_their_date(self):
@@ -89,7 +99,10 @@ class Serve(unittest.TestCase):
             self.assertEqual((r.read(), r.headers["last-modified"]), (b'{"a": 1}', DATE))
         self.get("/cache/metrics/_cache/committees.json")
         self.assertEqual(self.code("/cache/metrics/bar_git.json"), 404)
-        self.assertEqual([a for a, _ in self.asked], ["https://projects.apache.org/robots.txt", "foo.json", "_cache/committees.json", "bar_git.json"])
+        self.assertEqual(
+            [a for a, _ in self.asked],
+            ["https://projects.apache.org/robots.txt", "foo.json", "_cache/committees.json", "bar_git.json"],
+        )
         self.assertEqual(len(self.waits), 3)
         self.assertGreater(min(self.waits), 2.3)
 

@@ -55,10 +55,10 @@ from asf_access import Access, add_robots_option
 from cache_folder import add_cache_option, cache_folder
 
 BASE = "https://www.apache.org/foundation/board/minutes/"
-SCHEMA = 1            # format of the files other modules read
-PARSER = 1            # bump when parsing changes: cached meetings are rebuilt
-KEEP_MONTHS = 36      # meetings older than this are left out of the output
-RECENT_REPORTS = 4    # how many of the newest reports "recurring" looks at
+SCHEMA = 1  # format of the files other modules read
+PARSER = 1  # bump when parsing changes: cached meetings are rebuilt
+KEEP_MONTHS = 36  # meetings older than this are left out of the output
+RECENT_REPORTS = 4  # how many of the newest reports "recurring" looks at
 SAME_SENTENCE = 0.75  # share of words two sentences need, to count as the same
 PHRASES = Path(__file__).with_name("phrases.toml")
 USER_AGENT = "asf-report-history/0.1"
@@ -67,15 +67,21 @@ USER_AGENT = "asf-report-history/0.1"
 NOT_PROJECTS = {"Sponsor Relations", "Infrastructure Administrator"}
 # Committee id -> page name, where the names do not match by themselves.
 PAGE_FOR_ID = {
-    "httpd": "HTTP Server", "apr": "Portable Runtime (APR)", "perl": "Perl",
-    "ws": "Web Services", "logging": "Logging Services",
-    "trafficserver": "Traffic Server", "xmlgraphics": "XML Graphics",
-    "comdev": "Community Development", "empire-db": "Empire-db",
+    "httpd": "HTTP Server",
+    "apr": "Portable Runtime (APR)",
+    "perl": "Perl",
+    "ws": "Web Services",
+    "logging": "Logging Services",
+    "trafficserver": "Traffic Server",
+    "xmlgraphics": "XML Graphics",
+    "comdev": "Community Development",
+    "empire-db": "Empire-db",
 }
 ID_FOR_PAGE = {name: cid for cid, name in PAGE_FOR_ID.items()}
 
 
 # --- Parsing (pure functions) ---
+
 
 def text_of(fragment: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", fragment)).strip()
@@ -105,11 +111,10 @@ def _table(page: str, section: str) -> list[list[tuple[str, str | None]]]:
         return []
     end = page.find("<h2", start + 4)
     rows = []
-    for row in re.findall(r"<tr>(.*?)</tr>", page[start:end if end > 0 else None], re.S):
+    for row in re.findall(r"<tr>(.*?)</tr>", page[start : end if end > 0 else None], re.S):
         cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
         if cells:
-            rows.append([(text_of(c), (re.search(r'href="([^"]+)"', c) or [None, None])[1])
-                         for c in cells])
+            rows.append([(text_of(c), (re.search(r'href="([^"]+)"', c) or [None, None])[1]) for c in cells])
     return rows
 
 
@@ -128,8 +133,11 @@ def declared_state(text: str) -> dict | None:
     ``key`` is None when the words match no known state. Readers should show
     ``words``; the key is only for comparing one report with another.
     """
-    m = re.search(r"^[ \t]*(?:current )?project (?:status|state)[ \t]*:[ \t]*(\S.*(?:\n(?!\s*\n|#|\s*issues?\b).+)*)",
-                  text, re.I | re.M)
+    m = re.search(
+        r"^[ \t]*(?:current )?project (?:status|state)[ \t]*:[ \t]*(\S.*(?:\n(?!\s*\n|#|\s*issues?\b).+)*)",
+        text,
+        re.I | re.M,
+    )
     if not m:
         return None
     words = " ".join(m[1].split())
@@ -150,8 +158,7 @@ def _last_addition(text: str, kind: str) -> dict | None:
     """Reads the Reporter tool's standard sentences about additions."""
     flat = " ".join(text.split())
     label = "PMC members?" if kind == "pmc" else "committers?"
-    none_new = re.search(
-        rf"No new {label}\. Last addition was (.+?) on (\d{{4}}-\d\d-\d\d)", flat, re.I)
+    none_new = re.search(rf"No new {label}\. Last addition was (.+?) on (\d{{4}}-\d\d-\d\d)", flat, re.I)
     if none_new:
         return {"name": none_new[1], "date": none_new[2]}
     role = "to the PMC" if kind == "pmc" else "as committer"
@@ -202,26 +209,36 @@ def sentences(text: str) -> list[str]:
             continue
         elif not line.strip() or re.fullmatch(r"\s*[=~-]{3,}\s*", line):
             flush()
-        elif re.match(r"\s*(?:[-*\u2022+]|\d+[.)]|\[\d+\]) ?\S", line) \
-                or re.match(r"\s*(?:current )?project (?:status|state)\s*:|\s*issues? for (?:the )?board\b", line, re.I):
+        elif re.match(r"\s*(?:[-*\u2022+]|\d+[.)]|\[\d+\]) ?\S", line) or re.match(
+            r"\s*(?:current )?project (?:status|state)\s*:|\s*issues? for (?:the )?board\b", line, re.I
+        ):
             flush()
             para.append(line)
         else:
             para.append(line)
     flush()
-    return [s for s in out if not s.endswith("?")
-            and not re.match(r"(?:current )?project (?:status|state)\s*:", s, re.I)]
+    return [
+        s for s in out if not s.endswith("?") and not re.match(r"(?:current )?project (?:status|state)\s*:", s, re.I)
+    ]
 
 
 @once
 def phrases() -> dict:
     """phrases.toml, with its patterns compiled."""
     book = tomllib.loads(PHRASES.read_text(encoding="utf-8"))
-    compiled = [{**t, "patterns": [re.compile(p, re.I) for p in t["patterns"]],
-                 "unless": re.compile(t["unless"], re.I) if t.get("unless") else None}
-                for t in book["theme"]]
-    return {"none": [re.compile(p, re.I) for p in book["board_issue"]["none"]], "themes": compiled,
-            "skip": set(book["skip_projects"])}
+    compiled = [
+        {
+            **t,
+            "patterns": [re.compile(p, re.I) for p in t["patterns"]],
+            "unless": re.compile(t["unless"], re.I) if t.get("unless") else None,
+        }
+        for t in book["theme"]
+    ]
+    return {
+        "none": [re.compile(p, re.I) for p in book["board_issue"]["none"]],
+        "themes": compiled,
+        "skip": set(book["skip_projects"]),
+    }
 
 
 NEGATED = re.compile(r"\b(?:no|any|without|zero|nor|never)\s+(?:[\w-]+\s+){0,4}$", re.I)
@@ -233,8 +250,7 @@ BOARD_LABEL = re.compile(r"^\W*issues? for (?:the )?board\W+", re.I)
 def theme_match(theme: dict, sentence: str) -> bool:
     if theme["unless"] and theme["unless"].search(sentence):
         return False
-    return any(not NEGATED.search(sentence[:m.start()])
-               for p in theme["patterns"] for m in p.finditer(sentence))
+    return any(not NEGATED.search(sentence[: m.start()]) for p in theme["patterns"] for m in p.finditer(sentence))
 
 
 def find_themes(pid: str, text: str) -> list[dict]:
@@ -252,7 +268,9 @@ def find_themes(pid: str, text: str) -> list[dict]:
 
 BOARD_HEADING = re.compile(
     r"^[ \t#*=]*issues?[ \t]+(?:for|requiring|needing)[ \t]+(?:the[ \t]+)?board(?:['\u2019]s)?(?:[ \t]+attention)?"
-    r"[ \t*]*(?::|$)[ \t]*(.*)$", re.I | re.M)
+    r"[ \t*]*(?::|$)[ \t]*(.*)$",
+    re.I | re.M,
+)
 
 
 def board_issue(text: str) -> dict | None:
@@ -265,11 +283,14 @@ def board_issue(text: str) -> dict | None:
     if not m:
         return None
     lines = [m[1]]
-    rest = text[m.end():].splitlines()[1:]
+    rest = text[m.end() :].splitlines()[1:]
     for i, line in enumerate(rest):
         under = rest[i + 1] if i + 1 < len(rest) else ""
-        if re.match(r"\s*#+ ?\S", line) or (line.strip() and re.fullmatch(r"\s*[=~-]{3,}\s*", under)) \
-                or re.fullmatch(r"\s*[A-Z][A-Za-z /&]{2,40}:\s*", line):
+        if (
+            re.match(r"\s*#+ ?\S", line)
+            or (line.strip() and re.fullmatch(r"\s*[=~-]{3,}\s*", under))
+            or re.fullmatch(r"\s*[A-Z][A-Za-z /&]{2,40}:\s*", line)
+        ):
             break
         if not re.fullmatch(r"\s*[=~-]{3,}\s*", line):
             lines.append(line)
@@ -278,10 +299,11 @@ def board_issue(text: str) -> dict | None:
     return {"raised": raised, "words": words[:600] if raised else words[:120]}
 
 
-MONTHS = {m: i for i, m in enumerate(
-    "jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
-_DATE = (r"(\d{4}-\d\d-\d\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?,? \d{4}"
-         r"|\d{1,2}(?:st|nd|rd|th)? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?,? \d{4})")
+MONTHS = {m: i for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
+_DATE = (
+    r"(\d{4}-\d\d-\d\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?,? \d{4}"
+    r"|\d{1,2}(?:st|nd|rd|th)? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?,? \d{4})"
+)
 
 
 def _iso(words: str) -> str | None:
@@ -304,12 +326,20 @@ def stated_release(text: str, meeting: str) -> dict | None:
     """
     found = []
     for s in sentences(re.sub(r"^\s*#+.*releases?\b.*$", "", text, flags=re.I | re.M)):
-        for name, day in re.findall(rf"((?:\S+ ){{0,4}}\S*\d\S*) (?:was|were|got) released (?:on )?{_DATE}", s, re.I) \
-                + re.findall(rf"\breleased ((?:\S+ ){{0,4}}\S*\d\S*) on {_DATE}", s, re.I) \
-                + re.findall(rf"((?:[A-Za-z][\w/-]* ){{0,4}}\S*\d+\.\d\S*?)[\"'`:,;)]*(?: ?[(\u2013\u2014:-]| was| released| on| -){{1,3}} ?(?:on )?{_DATE}", s, re.I):
+        for name, day in (
+            re.findall(rf"((?:\S+ ){{0,4}}\S*\d\S*) (?:was|were|got) released (?:on )?{_DATE}", s, re.I)
+            + re.findall(rf"\breleased ((?:\S+ ){{0,4}}\S*\d\S*) on {_DATE}", s, re.I)
+            + re.findall(
+                rf"((?:[A-Za-z][\w/-]* ){{0,4}}\S*\d+\.\d\S*?)[\"'`:,;)]*(?: ?[(\u2013\u2014:-]| was| released| on| -){{1,3}} ?(?:on )?{_DATE}",
+                s,
+                re.I,
+            )
+        ):
             iso = _iso(day)
             name = re.sub(r"^.*(?:releases?:|\s[-*\u2022]|^[-*\u2022])\s*", "", name, flags=re.I).strip("-*\u2022 ,;:")
-            name = re.sub(r"^.*\b(?:was|is|releases?|latest|last|recently|afterwards|version)\b:? +(?=\S)", "", name, flags=re.I)
+            name = re.sub(
+                r"^.*\b(?:was|is|releases?|latest|last|recently|afterwards|version)\b:? +(?=\S)", "", name, flags=re.I
+            )
             if iso and iso <= meeting and re.search(r"\d", name):
                 found.append({"name": re.sub(r"^[^\w\"']+", "", name), "date": iso})
     return max(found, key=lambda r: r["date"], default=None)
@@ -320,13 +350,19 @@ def new_sentences(newer: str, older: str) -> list[str]:
 
     Two sentences match if they share SAME_SENTENCE of their words. Numbers
     are ignored, so a line that only updates a count is not called new."""
+
     def words(s):
         return set(re.findall(r"[^\W\d_]{2,}", s.lower()))
+
     before = [w for w in map(words, sentences(older)) if w]
     out = []
     for s in sentences(newer):
         w = words(s)
-        if len(w) >= 3 and not BOARD_HEADING.search(s) and not any(2 * len(w & b) / (len(w) + len(b)) >= SAME_SENTENCE for b in before):
+        if (
+            len(w) >= 3
+            and not BOARD_HEADING.search(s)
+            and not any(2 * len(w & b) / (len(w) + len(b)) >= SAME_SENTENCE for b in before)
+        ):
             out.append(s.lstrip("-*\u2022+ "))
     return out
 
@@ -365,11 +401,18 @@ def recurring(pid: str, reports: list[dict]) -> list[dict]:
     seen = {}
     for m in reports[:RECENT_REPORTS]:
         for t in m["themes"]:
-            seen.setdefault(t["id"], []).append(
-                {"date": m["date"], "quote": t["quote"], "source": m["source"]})
-    return [{"id": i, "label": labels[i]["label"], "looks_for": labels[i]["looks_for"],
-             "of": len(reports[:RECENT_REPORTS]), "reports": r}
-            for i, r in seen.items() if len(r) >= 2]
+            seen.setdefault(t["id"], []).append({"date": m["date"], "quote": t["quote"], "source": m["source"]})
+    return [
+        {
+            "id": i,
+            "label": labels[i]["label"],
+            "looks_for": labels[i]["looks_for"],
+            "of": len(reports[:RECENT_REPORTS]),
+            "reports": r,
+        }
+        for i, r in seen.items()
+        if len(r) >= 2
+    ]
 
 
 def parse_project(page: str) -> dict:
@@ -384,8 +427,7 @@ def parse_project(page: str) -> dict:
             text = "\n\n".join(text_of(p) for p in re.findall(r"<pre[^>]*>(.*?)</pre>", body, re.S))
             who = re.search(r"&mdash;\s*(.*?)<a class", head, re.S)
             link = re.search(r'href="([^"#]+#[^"]+)"', head)
-            actions = [" ".join(a.split()) for a in
-                       re.findall(r"^(@[^\n:]{1,60}:.*(?:\n[ \t]*\S.*)*)", text, re.M)]
+            actions = [" ".join(a.split()) for a in re.findall(r"^(@[^\n:]{1,60}:.*(?:\n[ \t]*\S.*)*)", text, re.M)]
             missing = bool(re.match(r"\s*No report was submitted", text, re.I))
             meetings[day] = {
                 "date": day,
@@ -393,25 +435,34 @@ def parse_project(page: str) -> dict:
                 "reporter": text_of(who[1]) if who else None,
                 "source": BASE + link[1] if link else None,
                 "actions": actions,
-                **({} if missing else {
-                    "state": declared_state(text),
-                    "last_pmc_addition": _last_addition(text, "pmc"),
-                    "last_committer_addition": _last_addition(text, "committer"),
-                    "text": text,
-                }),
+                **(
+                    {}
+                    if missing
+                    else {
+                        "state": declared_state(text),
+                        "last_pmc_addition": _last_addition(text, "pmc"),
+                        "last_committer_addition": _last_addition(text, "committer"),
+                        "text": text,
+                    }
+                ),
             }
-    decisions = [{"date": r[0][0], "decision": r[1][0], "outcome": r[3][0],
-                  "source": BASE + r[1][1] if r[1][1] else None}
-                 for r in _table(page, "decisions") if len(r) >= 4]
-    chairs = [{"date": r[0][0], "action": r[1][0],
-               "source": BASE + r[1][1] if r[1][1] else None}
-              for r in _table(page, "appointments") if len(r) >= 2]
+    decisions = [
+        {"date": r[0][0], "decision": r[1][0], "outcome": r[3][0], "source": BASE + r[1][1] if r[1][1] else None}
+        for r in _table(page, "decisions")
+        if len(r) >= 4
+    ]
+    chairs = [
+        {"date": r[0][0], "action": r[1][0], "source": BASE + r[1][1] if r[1][1] else None}
+        for r in _table(page, "appointments")
+        if len(r) >= 2
+    ]
     # The source lists an appointment twice when two resolutions mention it.
     appointments = list({(c["date"], c["action"]): c for c in reversed(chairs)}.values())[::-1]
     return {"meetings": meetings, "decisions": decisions, "appointments": appointments}
 
 
 # --- Cache and output ---
+
 
 def merge(cached: dict, fresh: dict) -> dict:
     """Published meetings stay. A correction to one replaces it and is marked."""
@@ -437,8 +488,9 @@ def cutoff(today: date) -> str:
 
 
 def build_output(pid: str, name: str, page_url: str, cache: dict, status: str, today: date) -> dict:
-    keep = sorted((m for d, m in cache["meetings"].items() if d >= cutoff(today)),
-                  key=lambda m: m["date"], reverse=True)
+    keep = sorted(
+        (m for d, m in cache["meetings"].items() if d >= cutoff(today)), key=lambda m: m["date"], reverse=True
+    )
     reports = [m for m in keep if m["kind"] == "report"]
     alike = {}
     for newer, older in zip(reports, reports[1:]):
@@ -459,15 +511,26 @@ def build_output(pid: str, name: str, page_url: str, cache: dict, status: str, t
     filed = [m for m in out if m["kind"] == "report"]
     fresh = new_sentences(filed[0]["text"], filed[1]["text"]) if len(filed) > 1 else None
     return {
-        "schema": SCHEMA, "module": "report-history", "project": pid, "name": name,
-        "status": status, "checked": cache.get("checked"),
+        "schema": SCHEMA,
+        "module": "report-history",
+        "project": pid,
+        "name": name,
+        "status": status,
+        "checked": cache.get("checked"),
         "covers": {"from": cutoff(today), "to": keep[0]["date"] if keep else None},
-        "source": page_url, "meetings": out,
+        "source": page_url,
+        "meetings": out,
         "recurring": recurring(pid, filed),
-        "changes": None if fresh is None else {
-            "from": filed[1]["date"], "to": filed[0]["date"],
-            "sentences": fresh, "of": len(sentences(filed[0]["text"]))},
-        "decisions": cache["decisions"], "appointments": cache["appointments"],
+        "changes": None
+        if fresh is None
+        else {
+            "from": filed[1]["date"],
+            "to": filed[0]["date"],
+            "sentences": fresh,
+            "of": len(sentences(filed[0]["text"])),
+        },
+        "decisions": cache["decisions"],
+        "appointments": cache["appointments"],
     }
 
 
@@ -475,7 +538,8 @@ def summary_row(doc: dict) -> dict:
     reports = [m for m in doc["meetings"] if m["kind"] == "report"]
     last = reports[0] if reports else None
     return {
-        "name": doc["name"], "status": doc["status"],
+        "name": doc["name"],
+        "status": doc["status"],
         "last_meeting": {k: doc["meetings"][0][k] for k in ("date", "kind")} if doc["meetings"] else None,
         "last_report": last["date"] if last else None,
         "state": last.get("state") if last else None,
@@ -493,14 +557,16 @@ def write_json(path: Path, data: dict) -> None:
 def read_json(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
 
 
 # --- Network ---
 
+
 def fetcher(access: Access):
     """fetch(url, etag) -> (status, body, etag). 304 means the cached copy is current."""
+
     def fetch(url: str, etag: str | None = None) -> tuple[int, str, str | None]:
         try:
             r = access.open(url, {"If-None-Match": etag} if etag else {})
@@ -509,6 +575,7 @@ def fetcher(access: Access):
                 return 304, "", etag
             raise
         return r.status, r.body.decode("utf-8", "replace"), r.headers.get("etag")
+
     return fetch
 
 
@@ -562,13 +629,16 @@ def main(argv=None) -> int:
     ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
     add_cache_option(ap)
     add_robots_option(ap)
-    ap.add_argument("--rebuild", action="store_true",
-                    help="apply changed rules to the stored reports, without the network")
+    ap.add_argument(
+        "--rebuild", action="store_true", help="apply changed rules to the stored reports, without the network"
+    )
     args = ap.parse_args(argv)
     data_dir = cache_folder("report-history", args.cache_dir)
     if args.rebuild:
         return rebuild(data_dir, datetime.now(UTC).date())
-    fetch = fetcher(Access(USER_AGENT, respect_disallow=args.respect_disallow))     # reads robots.txt first, and waits between requests
+    fetch = fetcher(
+        Access(USER_AGENT, respect_disallow=args.respect_disallow)
+    )  # reads robots.txt first, and waits between requests
     today = datetime.now(UTC).date()
 
     projects = parse_index(fetch(BASE)[1])
@@ -587,12 +657,18 @@ def main(argv=None) -> int:
         failed += doc is None or doc["status"] != "ok"
         print(f"{n}/{len(wanted)} {pid}", flush=True)
     meetings = [r["last_meeting"]["date"] for r in rows.values() if r["last_meeting"]]
-    write_json(index_path, {
-        "schema": SCHEMA, "module": "report-history", "generated": today.isoformat(),
-        "status": "degraded" if failed else "ok",
-        "latest_meeting": max(meetings, default=None), "source": BASE,
-        "projects": dict(sorted(rows.items())),
-    })
+    write_json(
+        index_path,
+        {
+            "schema": SCHEMA,
+            "module": "report-history",
+            "generated": today.isoformat(),
+            "status": "degraded" if failed else "ok",
+            "latest_meeting": max(meetings, default=None),
+            "source": BASE,
+            "projects": dict(sorted(rows.items())),
+        },
+    )
     print(f"{len(rows)} projects, {failed} failed")
     return 1 if failed or unknown else 0
 
