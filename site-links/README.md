@@ -5,7 +5,7 @@ Checks whether each project's homepage has the links that
 
 ## Run it
 
-From the packet's top folder, with Python 3.11 or later and no packages:
+From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 site-links/site_links.py                   # every project, a few minutes
     python3 site-links/site_links.py --project samza   # one project

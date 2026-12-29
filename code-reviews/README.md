@@ -4,7 +4,7 @@ Counts how many different people review each project's pull requests on GitHub.
 
 ## Run it
 
-From the packet's top folder, with Python 3.11 or later and no packages:
+From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 code-reviews/code_reviews.py --project kafka   # one project
     python3 code-reviews/code_reviews.py --group 1         # all that report in Jan, Apr, Jul, Oct

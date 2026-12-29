@@ -6,7 +6,7 @@ private lists.
 
 ## Run it
 
-From the packet's top folder, with Python 3.11 or later and no packages:
+From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 list-activity/list_activity.py --project samza   # one project
     python3 list-activity/list_activity.py --group 1         # all that report in Jan, Apr, Jul, Oct

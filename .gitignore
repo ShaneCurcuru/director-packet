@@ -3,3 +3,7 @@ __pycache__/
 settings/my-settings.json
 /_transfer/
 /*.tar.gz
+.venv/
+.pytest_cache/
+.ruff_cache/
+.DS_Store

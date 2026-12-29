@@ -1,0 +1,61 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# Tools for people who change the packet. A Director who only runs it needs none of this: the packet itself
+# uses Python's standard library, and each module still works on its own.
+[project]
+name = "director-packet"
+version = "0.0.0"
+description = "Web pages that help ASF Directors prepare for a Board meeting"
+requires-python = ">=3.14"
+dependencies = []
+
+[dependency-groups]
+dev = ["prek", "pyright", "pytest", "ruff", "zizmor"]
+
+[tool.uv]
+required-version = ">=0.12.2"
+package = false
+# A new version of a tool waits a few days, so that a bad one can be found first.
+exclude-newer = "5 days"
+
+[tool.pytest.ini_options]
+# Folders have names such as report-history, which Python cannot import as packages.
+addopts = "--import-mode=importlib"
+testpaths = [
+  "access",
+  "code-reviews",
+  "list-activity",
+  "packet",
+  "release-checks",
+  "report-history",
+  "roster-changes",
+  "site-links",
+]
+
+[tool.ruff]
+line-length = 120
+
+# The rules of apache/tooling-asf-example.
+[tool.ruff.lint]
+select = ["ASYNC", "C90", "E", "F", "I", "N", "RUF", "TC", "TID", "UP", "W"]
+# Characters that are meant: they occur in mail subjects and in Turkish names.
+allowed-confusables = ["ı", "：", "’"]
+
+[tool.ruff.lint.per-file-ignores]
+# A test adds its module's folder to the path before it imports the module, and gives it a short capital name.
+"**/tests/*.py" = ["E402", "N812"]

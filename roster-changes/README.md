@@ -5,7 +5,7 @@ left each PMC. Public data only.
 
 ## Run it
 
-From the packet's top folder, with Python 3.11 or later and no packages:
+From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 roster-changes/roster_changes.py --project samza   # one project
     python3 roster-changes/roster_changes.py                   # every project, about 20 minutes

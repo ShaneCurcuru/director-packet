@@ -6,7 +6,7 @@ reports of the last 36 months.
 
 ## Run it
 
-From the packet's top folder, with Python 3.11 or later and no packages:
+From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 report-history/report_history.py --project samza   # one project
     python3 report-history/report_history.py                   # every project, about 20 minutes

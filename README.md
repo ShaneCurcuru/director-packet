@@ -12,7 +12,7 @@ to write a proposal with them.
 
 ## Try it
 
-You need Python 3.11 or later and a current web browser. Run every command in this
+You need Python 3.14 or later and a current web browser. Run every command in this
 file from this folder.
 
     python3 packet/serve.py
