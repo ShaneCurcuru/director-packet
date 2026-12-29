@@ -162,14 +162,44 @@ and `settings.js`, and that modules have copies of the two files in `access/`.
 
 [DIRECTOR-PACKET-2.0.md](DIRECTOR-PACKET-2.0.md) lists ideas for later. None of them is built.
 
-## Tests
+## Change the packet
 
-The tests need no network. Those for the pages need Node.js (tried with version 22), and no packages.
+[AGENTS.md](AGENTS.md) has the working rules, for people and for AI agents. They follow the ASF Tooling
+team's [example](https://github.com/apache/tooling-asf-example) and
+[devkit](https://github.com/apache/tooling-devkit). You need [uv](https://docs.astral.sh/uv/) 0.12.2 or later,
+and Node.js for the tests of the pages (tried with version 22). In each new clone, run this once:
 
-    for m in access packet report-history list-activity code-reviews roster-changes site-links release-checks; do
-      python3 -m unittest discover $m/tests
-    done
+    uv run prek install
+
+Git then checks each commit, and runs all tests before a push. To run the checks yourself:
+
+    uv run prek run --all-files
+    uv run pyright
+    uv run pytest
     node --test design/*.test.js questions/*.test.js settings/*.test.js packet/*.test.js
+
+No test needs the network. One module's tests also run with Python alone:
+`python3 -m unittest discover report-history/tests`.
+
+### Extra review by a fresh agent
+
+An AI agent that did not write the code tries to break it. This costs time and tokens, so it is not
+done for every change.
+
+- **When:** before the packet is published, and for a risky change. That is one to `access/`, to
+  `packet/serve.py`, to what a collector writes to or removes from `cache/`, or to how the pages show
+  text from mail and reports. Whoever makes the change starts the review.
+- **What runs:** one new agent, without the author's reasoning, gets the diff and
+  [the devkit's review prompt](https://github.com/apache/tooling-devkit/blob/e7a056e/.claude/commands/adversarial.md).
+  Leave out its parts on containers and databases, which the packet does not have. The agent changes
+  nothing and makes no request to apache.org.
+- **Afterwards:** check each finding before acting on it. The commit message says that the review ran
+  and what came of it.
+
+### To be reviewed: containers
+
+The collectors share their waits through the computer's temporary folder. If we move to containers, we
+should re-evaluate how waits work, because each container would keep its own.
 
 ## License
 
