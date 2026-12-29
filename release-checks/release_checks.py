@@ -1,0 +1,630 @@
+#!/usr/bin/env -S uv run --script
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Release checks: release votes, release files, and the gap between releases.
+
+Self-contained: standard library only, and imports nothing from the other
+modules. Reads three public sources and writes
+
+    cache/release-checks/<project>.json          one file per project
+    cache/release-checks/_cache/<project>.json   this module's own cache
+
+  - the API of Apache Trusted Releases (ATR), https://releases.apache.org/, for all
+    release data. Does each current release file have a signature and a checksum?
+    What is the usual gap between releases? Which votes ended there?
+  - https://lists.apache.org/ for all other release votes, which ATR does not have:
+    which have a result, were cancelled or replaced, or never got a result?
+  - comdev-metrics, on https://projects.apache.org/, for the list of committees.
+
+A vote is never counted as a release: only ATR says what was published.
+Private lists are never read. A failed download keeps the old data and marks
+that part "degraded"; a part that was never read is "missing", never zero.
+See README.md for the file format.
+"""
+
+import argparse
+import json
+import os
+import re
+import statistics
+import sys
+import urllib.parse
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+from asf_access import Access, add_robots_option
+from cache_folder import add_cache_option, cache_folder
+
+ARCHIVE = "https://lists.apache.org/"
+ATR = "https://releases.apache.org/"             # Apache Trusted Releases, the first source for all release data
+CATALOG = "https://release-catalog.apache.org/"  # the same data as pages, for people. Only linked, never read
+COMMITTEES = "https://projects.apache.org/metrics/data/_cache/committees.json"
+SCHEMA = 1            # format of the files other modules read
+PARSER = 5            # bump when digest() changes: cached mail is fetched again
+DELAYS = {"releases.apache.org": 7.2}     # its documentation allows 500 requests an hour
+ATR_ROWS = 1000       # releases to ask for at a time
+VOTE_DAYS = 365       # how far back votes are read
+OVERLAP_DAYS = 5      # later runs read this many days again, for mail that arrived late
+OPEN_DAYS = 14        # a vote without a result is "open" for this long
+PUBLISH_DAYS = 90     # a release belongs to a vote if published within this many days of it
+GAP_YEARS = 5         # releases considered for the usual gap
+SAME_RELEASE_DAYS = 7 # releases this close together count as one
+MIN_GAPS = 4          # fewer gaps than this give no "usual"
+RECHECK_DAYS = 90     # files of a release with nothing missing are read again after this
+FULL_MAILS = 5        # mails by the caller of an unfinished vote that are read in full
+FILES_NAMED = 5       # files named for each release; the count covers all
+USER_AGENT = "asf-release-checks/0.1"
+
+# Committees that make no releases of their own.
+NO_RELEASES = {"incubator", "attic"}
+# Committee id -> mail domain, where the two differ.
+DOMAIN_FOR_ID = {"httpcomponents": "hc", "whimsy": "whimsical"}
+# Lists that carry tool mail. Votes are looked for on all the others.
+TOOL_LIST = re.compile(r"commit|cvs|issue|notif|review|build|jira|bug|github|gitbox|gha|scm|jobs|^ci$|^private|^security")
+
+
+# --- Reading a subject line (pure functions) ---
+
+REPLY = re.compile(r"^\W{0,2}(?:was:?\s+)?(?:re|aw|wg|sv|antw|fwd?|回复|答复|回覆)\s*[:：]\s*", re.I)
+TAG = re.compile(r"^(?:\[[^\[\]]*\]?|\w+\])\s*:?\s*")
+VERSION = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+)+(?:[-. ]?(?:alpha|beta|milestone|preview|m)[-. ]?\d*(?![a-z]))?)(?:[-.]?(?:incubating|rc[-.]?\d+))*(?![\w]|\.\d)", re.I)
+DATE = re.compile(r"\b(20\d\d-\d\d-\d\d)\b")
+CANDIDATE = re.compile(r"(?:(?<![a-z])rc|\brelease candidate|\bcandidate)\s*[-#.]?\s*(\d+)\b", re.I)
+# Votes about something else, even when they name a version.
+VERB = r"\b(?:accept|add|adopt|change|deprecate|donate|drop|graduate|migrate|move|remove|require|retire|sunset|switch|upgrade)(?:s|d|ed)?\b"
+OTHER_VOTE = re.compile(
+    r"\b[A-Z]{1,6}IP-?\d|\bip clearance\b|\b(?:adopting|adoption|backports?|bylaws|chair|committer|donation|dropping|eol|extending|end of life|"
+    r"graduation|logo|moving|pmc|proposal|removing|retiring|upgrading)\b"
+    r"|\brelease (?:plan|process|polic|schedul|manager|cadence|train|branch|cycle|line|preparation(?! date))", re.I)
+NOISE = {"apache", "release", "version", "candidate", "based", "on", "from", "the", "of", "for", "as", "and", "a", "lts",
+         "vote", "please", "result", "to", "passed", "passe", "cancelled", "canceled", "failed", "incubating", "v", "rc", "rerun", "second", "third", "fourth", "fifth", "attempt", "try", "take", "nd", "fixed", "again", "call", "round", "in", "is", "was"}
+
+
+def plain_version(version: str) -> str:
+    """One spelling for "4.0.0 beta-4", "4.0.0-beta4" and "4.0.0-beta-4"."""
+    return re.sub(r"[-. ]*(alpha|beta|milestone|preview|m)[-. ]*(?=\d|$)", r"-\1-", version.lower()).rstrip("-")
+
+
+def parse_subject(subject: str) -> dict | None:
+    """What a subject says about a vote, or None if it is not vote mail.
+
+    kind      start, result or cancel (cancel also covers a failed vote)
+    reply     it answers another mail, so it cannot start a vote
+    release   the vote is about a release, not about a proposal or a person
+    versions, rc, names   what is being released
+    """
+    text = " ".join((subject or "").replace("`", "").split())
+    tags, reply = "", False
+    while True:
+        if m := re.match(r"(subject:|called off\W)\s*", text, re.I):
+            tags += "cancel" if m[1][0] in "cC" else ""
+        elif m := REPLY.match(text):
+            reply = reply or "[" not in tags     # "[RESULT] Re: [VOTE] x" is not a reply
+        elif not (m := TAG.match(text)):
+            break
+        else:
+            tags += m[0].lower()
+        text = text[m.end():]
+    if m := re.search(r"\s*\(Issue #\d+\)$", text):     # a copy of a vote in a GitHub issue
+        text = text[:m.start()]
+    if m := re.search(r"\s+\[(?!rc)[^\[\]]*\]$", text, re.I):     # a mark or a repository name at the end
+        tags, text = tags + m[0].lower(), text[:m.start()]
+    reply = reply or "reminder" in tags
+    text = text.strip(" ()") if text.startswith(("(", ")")) else text.strip()
+    if re.search(r"jira|discuss|announce|draft|git", tags):
+        return None
+    if re.search(r"cance|withdr|abort|fail", tags):
+        kind = "cancel"
+    elif re.search(r"result|success|passed|closed", tags) or re.match(r"(?:vote )?results?\b(?: of)?", text, re.I):
+        kind = "result"
+    elif "vote" in tags or re.match(r"(?:please )?vote (?:for|on|to release)\b|(?:call for )?vote:", text, re.I):
+        kind = "start"
+    else:
+        return None
+    if re.search(r"\b(?:cancell?ed|failed|withdrawn|aborted)\W*$", text, re.I):
+        kind = "cancel"
+    rc = CANDIDATE.search(text)
+    if not VERSION.search(text):     # "xslt3.0 alpha2"
+        text = re.sub(r"(?<=[a-z]{3})(?=\d+\.\d)", " ", text)
+    versions = {plain_version(v) for v in VERSION.findall(text)} or set(DATE.findall(text))
+    rest = CANDIDATE.sub(" ", VERSION.sub(" ", DATE.sub(" ", text)))
+    says_release = bool(re.search(r"\brelease\b", rest, re.I))
+    if not versions and (says_release or rc):     # "Release Maven Shared Resources 7"
+        versions = set(re.findall(r"(?<![\w.-])v?(\d+)(?![\w.-])", rest))
+    names = {w.rstrip("s") for w in re.findall(r"[a-z][a-z0-9]*", rest.lower()) if w not in NOISE} - {""}
+    about_other = OTHER_VOTE.search(text) or (not re.match(r"release\b", text, re.I) and re.search(VERB, text, re.I))
+    if versions:
+        release = bool(says_release or rc or len(names) <= 6)
+    else:     # "Release parent pom and spi-fly"
+        release = bool(names) and bool(re.match(r"release\b", text, re.I))
+    release = release and not about_other
+    return {"kind": kind, "reply": reply, "release": release, "text": text,
+            "versions": sorted(versions), "rc": int(rc[1]) if rc else None, "names": sorted(names)}
+
+
+PASSED = re.compile(
+    r"\b(?:votes?|voting|release|candidate|rc-?\d*)\b[^.!?]{0,60}?\b(?:pass(?:es|ed)|succeed(?:s|ed)|successful)\b"
+    r"|\bvote (?:for|on)\b(?:[^.!?]|(?<=\d)\.(?=\d)){0,60}?\b(?:passe[sd]|succeeded)\b"
+    r"|\b(?:vote|motion) carries\b|\bhere(?:'s| is| are) (?:a |the )?(?:final )?(?:vot(?:e|ing) )?results?\b"
+    r"|\b(?:[3-9]|\d\d) (?:x ?)?(?:\+1'?s? )?\(?bindings?\b"
+    r"|\bcalling (?:this|it)\b[^.!?]{0,30}\b(?:early|passing|passed)\b", re.I)
+CLOSED = re.compile(
+    r"\b(?:votes?|voting|release|candidate|rc-?\d*)\b[^.!?]{0,60}?\b(?:is|was|has) (?:now |hereby )?closed\b"
+    r"|\bvote (?:for|on)\b(?:[^.!?]|(?<=\d)\.(?=\d)){0,60}?\bis (?:now )?closed\b"
+    r"|\bclos(?:e|ing) (?:this|the) vot(?:e|ing)\b", re.I)
+CALLED_OFF = re.compile(
+    r"\bI(?:'m| am) cancell?ing (?:this|it)\b|\bcancell?(?:ing|ed)?\b[^.!?]{0,40}\b(?:vote|release|candidate|rc-?\d*)\b"
+    r"|\bvote (?:for|on)\b(?:[^.!?]|(?<=\d)\.(?=\d)){0,60}?\b(?:cancell?ed|called off|withdrawn)\b"
+    r"|\b(?:vote|candidate|rc-?\d*)\b[^.!?]{0,40}?\b(?:cancell?ed|called off|withdrawn)\b", re.I)
+FAILED = re.compile(
+    r"\bvote (?:for|on)\b(?:[^.!?]|(?<=\d)\.(?=\d)){0,60}?\bhas failed\b"
+    r"|\b(?:vote|candidate|rc-?\d*)\b[^.!?]{0,40}?\b(?:(?:fail(?:s|ed)|refused)\b|a non-starter\b)|\b(?:will|I'll) re-?spin\b", re.I)
+NOT_PASSED = re.compile(r"\b(?:vote|candidate|rc-?\d*)\b(?:[^.!?]|(?<=\d)\.(?=\d)){0,60}?\b(?:did|does|has) not pass(?:ed)?\b(?! yet)", re.I)
+# Next to "I'm closing this vote", these mean that it did not pass.
+NEXT_TRY = re.compile(r"\b(?:another|create an?|creating an?|raising the next|the next|working on|redo) (?:new )?(?:release candidate|candidate|rc-?\d*|it)\b", re.I)
+UNSURE = re.compile(r"\b(?:if|once|when|unless|until|tomorrow)\b|\?", re.I)
+# These often describe the rules of a vote or a wish. They do not matter where they lead
+# up to a decision: "after 72 hours, the vote passes", "it needs a fix, so I'm cancelling this vote".
+RULES = re.compile(r"\b(?:after|before|needs?|require[sd]?|minimum|at least|would|should|not)\b|n't\b", re.I)
+DECIDED = re.compile(r"\bI(?:'m| am) (?:cancell?|clos)ing (?:this|the)\b|\bvote (?:is|has) (?:now |hereby )?(?:cancell?ed|withdrawn|failed)\b", re.I)
+
+
+def closing_words(body: str) -> str | None:
+    """What a mail says about the vote: "result" (it passed, or the result follows),
+    "cancel", "failed" (weaker words than a cancel), "closed" (no outcome given),
+    "mistake" (sent to the wrong list, or names the wrong version), or None."""
+    own = re.split(r"^-+ ?(?:Original|Replied) Message|^From:\s", (body or "").replace("\u2019", "'"), maxsplit=1, flags=re.M)[0]
+    own = " ".join(re.sub(r"^On .{0,200}?wrote:\s*$|^\s*>.*$", ". ", own, flags=re.M).split())
+    closed = False
+    for sentence in re.split(r"(?<=[.!?])\s+", own):
+        if UNSURE.search(sentence):
+            continue
+        if NOT_PASSED.search(sentence):
+            return "failed"
+        if RULES.search(re.sub(r"^\W*after\b[^,]*,", "", sentence, flags=re.I)) and not DECIDED.search(sentence):
+            continue
+        if re.search(r"\bwrong (?:channel|version number|(?:mailing )?list)\b|\bdisregard this (?:e?mail )?(?:thread|vote)\b", sentence, re.I):
+            return "mistake"
+        if CALLED_OFF.search(sentence):
+            return "cancel"
+        if FAILED.search(sentence):
+            return "failed"
+        if re.search(r"(?:\bwill|'ll)\b[^.!?]{0,30}\b(?:pass|clos|call)", sentence, re.I):
+            continue
+        if PASSED.search(sentence):
+            return "result"
+        closed = closed or bool(CLOSED.search(sentence))
+    return ("failed" if NEXT_TRY.search(own) else "closed") if closed else None
+
+
+def digest(email: dict) -> dict | None:
+    """What the cache keeps of one mail, or None if it is not vote mail.
+    Never the text or an address."""
+    name = re.match(r"<?([\w-]+)", email.get("list_raw") or "")
+    subject = " ".join((email.get("subject") or "").split())[:300]
+    if email.get("private") or not name or TOOL_LIST.search(name[1]) or not parse_subject(subject):
+        return None
+    sender = re.sub(r"\s*<.*|\s+via [\w.-]+(?=\"|\s*<|$)", "", email.get("from") or "").strip("\"' ")
+    return {"at": datetime.fromtimestamp(email["epoch"], UTC).isoformat(timespec="minutes")[:16],
+            "subject": subject, "list": name[1], "sender": sender, "id": email.get("mid") or email.get("id") or "",
+            "message": email.get("message-id") or "", "parent": (email.get("in-reply-to") or "").strip(),
+            "says": closing_words(email.get("body"))}
+
+
+# --- Following votes ---
+
+def day(text: str) -> date:
+    return date.fromisoformat(text[:10])
+
+
+def thread_url(mail: dict) -> str:
+    return f"{ARCHIVE}thread/{urllib.parse.quote(mail['id'])}"
+
+
+def same_release(vote: dict, p: dict) -> int:
+    """How well a subject fits a vote: 0 no, 1 loosely, 2 same names. A subject
+    without a candidate number fits every candidate."""
+    if p["rc"] is not None and vote["rc"] is not None and p["rc"] != vote["rc"]:
+        return 0
+    a, b = set(vote["names"]), set(p["names"])
+    if not set(vote["versions"]) & set(p["versions"]) and (vote["versions"] or p["versions"]):
+        return int(not p["versions"] and p["rc"] is not None and p["rc"] == vote["rc"] and bool(a) and a == b)
+    if a == b:
+        return 2
+    # "HttpCore" is "HttpComponents Core"
+    part = lambda x, y: all(any(w in z or z in w for z in y) for w in x)
+    return 1 if a <= b or b <= a or (part(a, b) and part(b, a)) else 0
+
+
+def same_component(component: str, vote: dict) -> bool:
+    """False if a catalog entry and a vote name different things ("flume-jms", "Flume Kafka")."""
+    a, b = ({w.rstrip("s") for w in words} - vote["own"] for words in (re.findall(r"[a-z][a-z0-9]*", component.lower()), vote["names"]))
+    return not a or not b or any(x in y or y in x for x in a for y in b)
+
+
+def follow(mails: list[dict], pid: str) -> list[dict]:
+    """Every release vote started in ``mails``, with its replies and the mail that closed it."""
+    votes, thread, seen = [], {}, set()
+    own = {w.rstrip("s") for w in re.findall(r"[a-z][a-z0-9]*", pid.lower())}
+    for m in sorted(mails, key=lambda m: m["at"]):
+        if m["message"] and m["message"] in seen:     # the same mail on a second list
+            continue
+        seen.add(m["message"])
+        p = parse_subject(m["subject"])
+        p["names"] = [n for n in p["names"] if n not in own]
+        in_thread = thread.get(m["parent"] or None)     # some mails have no message id
+        if not in_thread and p["reply"]:     # a reply whose thread is broken
+            in_thread = next((v for v in reversed(votes) if v["text"].lower() == p["text"].lower()), None)
+        if p["kind"] == "start" and not p["reply"] and p["release"]:
+            # A closed vote starts again, except that nobody votes twice on a candidate that has a result.
+            again = next((v for v in votes if v["text"].lower() == p["text"].lower() and (day(m["at"]) - day(v["at"])).days <= OPEN_DAYS
+                          and (not v["closed"] or (v["closed"][0] == "result" and p["rc"] is not None))), None)
+            if not again:
+                again = {**p, "own": own, "at": m["at"], "mail": m, "replies": [], "closed": None}
+                votes.append(again)
+            if m["message"]:
+                thread[m["message"]] = again
+            continue
+        if in_thread:
+            if m["message"]:
+                thread[m["message"]] = in_thread
+            in_thread["replies"].append(m)
+        kind = p["kind"]
+        if kind == "start":
+            # The person who called the vote closes it. Others count only when the
+            # whole mail was read, and it says that the vote passed or closed.
+            theirs = in_thread and m["sender"].lower() == in_thread["mail"]["sender"].lower()
+            kind = m["says"] if theirs or (in_thread and m.get("full") and m["says"] in ("result", "closed")) else None
+        if not kind:
+            continue
+        vote = in_thread
+        if not vote and not p["reply"] and (p["release"] or p["rc"] is not None):
+            # The newest one that fits. If it is closed already, this is a repeat, not mail for an older vote.
+            best = max(((same_release(v, p), v["at"], i) for i, v in enumerate(votes) if same_release(v, p)), default=None)
+            vote = votes[best[2]] if best else None
+        marked = p["kind"] != "start"     # a mark in a subject counts more than words in a reply
+        if vote and (not vote["closed"] or (marked and not vote["closed"][2])):
+            if kind == "result" and m["says"] in ("cancel", "failed"):     # "[RESULT] x: the vote has failed"
+                kind = "failed"
+            vote["closed"] = (kind, m, marked)
+    return [v for v in votes if not v["closed"] or v["closed"][0] != "mistake"]
+
+
+def find_votes(mails: list[dict], pid: str, released: list[tuple], today: date, catalog_date: date | None) -> list[dict]:
+    """Every release vote started in ``mails``, newest first, and how it ended.
+    ``released`` is what atr_index() has for the project."""
+    votes = follow(mails, pid)
+    return [finish(v, votes, released, today, catalog_date) for v in reversed(votes)]
+
+
+def finish(v: dict, votes: list[dict], released: list[tuple], today: date, catalog_date: date | None) -> dict:
+    """One vote as other modules see it."""
+    started = day(v["at"])
+    # Votes on the same component. The next try may add a word: "Drill MCP", "Drill MCP Server".
+    a = set(v["names"])
+    later = [w for w in votes if w["at"] > v["at"] and (a == (b := set(w["names"])) or (a and b and (a <= b or b <= a)))]
+    next_try = next((w for w in later if set(w["versions"]) & set(v["versions"])), None)
+    # An older catalog cannot show whether a newer vote led to a release.
+    known_to = min(today, catalog_date or started)
+    young = (known_to - started).days <= OPEN_DAYS
+    # Files can carry a date from shortly before the vote. For a young vote that proves nothing.
+    published = min((d for component, version, d, *_ in released if plain_version(version) in v["versions"]
+                     and same_component(component, v) and (0 if young else -7) <= (day(d) - started).days <= PUBLISH_DAYS), default=None)
+    said = v["closed"] and v["closed"][0]
+    source = thread_url(v["mail"])
+    end = v["closed"] and (v["closed"][1]["at"][:10], thread_url(v["closed"][1]))
+    # ATR's own record of this very vote is worth more than words in mail.
+    in_atr = next((resolved for _, _, _, resolved, thread in released if resolved and thread == source), None)
+    if in_atr:
+        state, end = "result", end if said == "result" else (in_atr, source)
+    elif said == "cancel" or (said == "failed" and (next_try or not published)):
+        state = "cancelled"
+    elif said == "result" or (said == "closed" and not next_try):
+        state = "result"
+    elif next_try:
+        state = "replaced"
+    elif published:
+        state = "published"
+    else:
+        state = "open" if young else "no-result"
+    return {"subject": v["text"], "versions": v["versions"], "candidate": v["rc"], "state": state, "started": v["at"][:10],
+            "ended": end and end[0], "published": published if state in ("result", "published") else None,
+            "followed": bool(later or published),
+            "list": v["mail"]["list"], "source": source,
+            "end_source": end and end[1]}
+
+
+# --- Dates and files ---
+
+def cadence(dates: list[str], today: date) -> dict:
+    """The usual number of days between releases of any component."""
+    days = sorted({day(d) for d in dates})
+    recent, last = [], None
+    for d in (d for d in days if (today - d).days <= GAP_YEARS * 365.25):
+        if last is None or (d - last).days > SAME_RELEASE_DAYS:
+            recent.append(d)
+        last = d
+    gaps = [(b - a).days for a, b in zip(recent, recent[1:])]
+    return {"from": (today - timedelta(days=round(GAP_YEARS * 365.25))).isoformat(), "releases": len(recent),
+            "usual_gap_days": round(statistics.median(gaps)) if len(gaps) >= MIN_GAPS else None,
+            "longest_gap_days": max(gaps, default=None), "last": days[-1].isoformat() if days else None}
+
+
+def check_release(doc: dict) -> dict:
+    """Which packages of one release lack a signature or a checksum."""
+    problems = {"no_signature": [], "no_checksum": [], "old_checksum": []}
+    packages = [a for a in doc["artifacts"] if not a["artifact_path"].endswith(".pom")]     # describes a package
+    for a in packages:
+        if not {"artifact_path", "signature_path", "checksum_path"} <= a.keys():
+            raise ValueError("the release catalog changed its format")
+        name, signature, checksum = a["artifact_path"], a["signature_path"], a["checksum_path"]
+        if not (signature or "").lower().endswith(".asc"):
+            problems["no_signature"].append(name)
+        if not checksum:
+            problems["no_checksum"].append(name)
+        elif not re.search(r"\.(?:sha256|sha512|mds)$", checksum, re.I):
+            problems["old_checksum"].append(name)
+    return {"current": doc["status"] == "released", "released": (doc.get("released") or "")[:10] or None,
+            "packages": len(packages), "problems": problems}
+
+
+# --- Network ---
+
+def votes_url(domain: str, first: date, last: date, word: str) -> str:
+    # The bar between the dates matters: with a space the server ignores them.
+    return f"{ARCHIVE}api/stats.lua?" + urllib.parse.urlencode(
+        {"list": "*", "domain": domain, "d": f"dfr={first}|dto={last}", "header_subject": word})
+
+
+def fetch_votes(fetch, domain: str, first: date, last: date) -> list[dict]:
+    kept = {}
+    for word in ("vote", "result"):
+        doc = fetch(votes_url(domain, first, last, word))
+        emails = doc.get("emails")
+        if emails == {}:     # an empty Lua table
+            emails = []
+        if not isinstance(emails, list) or len(emails) < (doc.get("hits") or 0):
+            raise ValueError(f"{domain}: incomplete answer from the list archive")
+        kept.update({m["id"]: m for m in map(digest, emails) if m})
+    return list(kept.values())
+
+
+# --- One project ---
+
+def read_in_full(mails: list[dict], pid: str, released: list[tuple], today: date, catalog_date: date | None, fetch) -> None:
+    """The archive's lists give the first 200 characters of a mail. Before a vote
+    is called unfinished, read the whole of the caller's last mails and the last two
+    by anyone. Each mail is read once: the finding stays in the cache."""
+    votes = follow(mails, pid)
+    for v in votes:
+        if finish(v, votes, released, today, catalog_date)["state"] != "no-result":
+            continue
+        caller = v["mail"]["sender"].lower()
+        last = [m for m in v["replies"] if m["sender"].lower() == caller][-FULL_MAILS:] + v["replies"][-2:]
+        for m in last:
+            if not m.get("full"):
+                body = fetch(f"{ARCHIVE}api/email.lua?id={urllib.parse.quote(m['id'])}").get("body") or ""
+                m["says"], m["full"] = closing_words(body), True
+
+
+def votes_part(cache: dict, pid: str, released: list[tuple], catalog_date: date | None, fetch, today: date) -> dict:
+    old, status = cache.get("votes"), "ok"
+    start = today - timedelta(days=VOTE_DAYS)
+    try:
+        since = max(start, day(old["checked"]) - timedelta(days=OVERLAP_DAYS)) if old else start
+        new = fetch_votes(fetch, f"{DOMAIN_FOR_ID.get(pid, pid)}.apache.org", since, today + timedelta(days=1))
+        kept = {m["id"]: m for m in (old["mails"] if old else []) if day(m["at"]) >= start}
+        mails = [*kept.values(), *(m for m in new if m["id"] not in kept)]
+        old = cache["votes"] = {"checked": today.isoformat(), "mails": mails}
+        read_in_full(mails, pid, released, today, catalog_date, fetch)
+    except (OSError, ValueError) as e:
+        print(f"  {pid} votes: {e}", file=sys.stderr)
+        status = "degraded"
+    if not old:
+        return {"status": "missing", "detail": "the list archive could not be read"}
+    return {"status": status, "checked": old["checked"], "from": start.isoformat(), "to": old["checked"],
+            "list": find_votes(old["mails"], pid, released, today, catalog_date)}
+
+
+def files_part(cache: dict, pid: str, listed: list[tuple] | None, fetch, today: date) -> dict:
+    """The files of every current release. ``listed`` is [(component, version)] from
+    ATR's list of releases, or None if that could not be read."""
+    if listed is None:
+        if old := cache.get("files"):
+            return {**old, "status": "degraded"} if old["packages"] else old
+        return {"status": "missing", "detail": "the release catalog could not be read"}
+    known, checked, unread, failed = cache.get("releases", {}), {}, 0, 0
+
+    def settled(key):
+        old = known.get(key)
+        age = old and (today - day(old["read"])).days
+        return old and (age == 0 or (not any(old["problems"].values()) and age < RECHECK_DAYS))
+
+    catalogs = {}     # one answer has every version of a component
+    for component in sorted({c for c, v in listed if not settled(f"{c}/{v}")}):
+        try:
+            doc = fetch(f"{ATR}api/catalog/project/{urllib.parse.quote(component)}")
+            catalogs[component] = {v["version"]: v for v in doc["versions"]}
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(f"  {pid} {component}: {e}", file=sys.stderr)
+            if getattr(e, "code", None) == 404:     # ATR has no catalog for it
+                catalogs[component] = {}
+    for component, version in listed:
+        key = f"{component}/{version}"
+        old = known.get(key)
+        if settled(key):
+            checked[key] = old
+        elif component not in catalogs:
+            failed += 1
+            unread += not old
+            if old:
+                checked[key] = old
+        elif found := catalogs[component].get(version):
+            try:
+                checked[key] = {**check_release(found), "read": today.isoformat()}
+            except (ValueError, KeyError) as e:
+                print(f"  {pid} {key}: {e}", file=sys.stderr)
+                failed, unread = failed + 1, unread + 1
+        else:
+            unread += 1     # listed, but without a list of files
+    cache["releases"] = checked
+    current = {k: c for k, c in checked.items() if c["current"]}
+    packages = sum(c["packages"] for c in current.values())
+    part = {"status": "degraded" if failed else "ok", "checked": today.isoformat(), "releases": len(current),
+            "unread": unread, "packages": packages, "source": f"{CATALOG}{pid}/"}
+    if not packages:
+        part |= {"status": "missing", "packages": None,
+                 "detail": "the files could not be read" if unread else "the release catalog lists no current release files"}
+    for problem in ("no_signature", "no_checksum", "old_checksum"):
+        part[problem] = [{"release": k.replace("/", " "), "released": c["released"], "count": len(c["problems"][problem]),
+                          "files": c["problems"][problem][:FILES_NAMED], "source": f"{CATALOG}{urllib.parse.quote(k)}/"}
+                         for k, c in current.items() if c["problems"][problem]]
+    cache["files"] = part
+    return part
+
+
+def write_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def read_json(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def update_project(pid: str, name: str, releases, data_dir: Path, fetch, today: date, catalog_date: date | None) -> dict:
+    """Refresh one project and write its file. ``releases`` is what atr_index() has for
+    it, or None if ATR could not be read. ``catalog_date`` is how new that list is."""
+    released = None if releases is None else releases["released"]
+    head = {"schema": SCHEMA, "module": "release-checks", "project": pid, "name": name}
+    if pid in NO_RELEASES:
+        doc = {**head, "status": "missing", "detail": "this committee makes no releases of its own", "checked": today.isoformat()}
+        write_json(data_dir / f"{pid}.json", doc)
+        return doc
+    cache_path = data_dir / "_cache" / f"{pid}.json"
+    cache = read_json(cache_path) or {}
+    if cache.get("parser") != PARSER:
+        cache = {"parser": PARSER}
+    if released is not None:
+        cache["released"] = {"checked": today.isoformat(), "list": [list(r) for r in released],
+                             "newest": (catalog_date or today).isoformat()}
+    dated = cache.get("released")
+    files = files_part(cache, pid, releases and releases["current"], fetch, today)
+    # Files written before 2026-12-27 have no votes from ATR.
+    rows = [tuple([*r, None, None][:5]) for r in dated["list"]] if dated else []
+    votes = votes_part(cache, pid, rows, day(dated["newest"]) if dated else None, fetch, today)
+    gap = {"status": "missing", "detail": "the release catalog could not be read"} if not dated else {
+        "status": "ok" if released is not None else "degraded", "checked": dated["checked"],
+        "components": len({r[0] for r in rows}), "source": f"{CATALOG}{pid}/",
+        **cadence([r[2] for r in rows], today)}
+    if dated and not dated["list"]:
+        gap |= {"status": "missing", "detail": "the release catalog lists no dated release"}
+    parts = {"votes": votes, "files": files, "cadence": gap}
+    write_json(cache_path, cache)
+    states = [p["status"] for p in parts.values()]
+    # No current files to check is a fact about the project, not a failure.
+    failed = "degraded" in states or "could not be read" in " ".join(p.get("detail", "") for p in parts.values())
+    doc = {**head, "status": "missing" if set(states) == {"missing"} else "degraded" if failed else "ok",
+           "checked": today.isoformat(), "covers": {"from": (today - timedelta(days=VOTE_DAYS)).isoformat(), "to": today.isoformat()},
+           **parts}
+    if doc["status"] == "missing":
+        doc["detail"] = "no source could be read"
+    write_json(data_dir / f"{pid}.json", doc)
+    return doc
+
+
+def atr_index(fetch, data_dir: Path, today: date) -> dict[str, dict]:
+    """Every release that ATR knows, old ones included, by committee:
+
+        {committee: {"released": [(component, version, date, vote resolved, vote thread)],
+                     "current": [(component, version)]}}
+
+    That takes about 30 requests, so a copy is kept and used for the rest of the day."""
+    path = data_dir / "_cache" / "_atr.json"
+    kept = read_json(path)
+    if not kept or kept.get("read") != today.isoformat():
+        owner = {p["key"]: p["committee_key"] for p in fetch(f"{ATR}api/projects/list")["projects"]}
+        found, total, start = {}, 1, 0
+        while start < total:
+            page = fetch(f"{ATR}api/releases/list?phase=release&limit={ATR_ROWS}&offset={start}")
+            total = total if start else page["count"]
+            if not page["data"]:
+                break
+            start += len(page["data"])
+            # A release that is published meanwhile moves the others down, so some come twice.
+            found.update((r["key"], r) for r in page["data"])
+        if len(found) < total:
+            raise ValueError(f"incomplete answer: {len(found)} of {total} releases")
+        kept = {"read": today.isoformat(), "rows": [
+            [owner[r["project_key"]], r["project_key"], r["version"], (r["released"] or "")[:10], bool(r["is_archived"]),
+             (r["vote_resolved"] or "")[:10] or None, r["vote_thread_url"]] for r in found.values()]}
+        write_json(path, kept)
+    out = {}
+    for committee, component, version, released, archived, resolved, thread in kept["rows"]:
+        mine = out.setdefault(committee, {"released": [], "current": []})
+        if released:
+            mine["released"].append((component, version, released, resolved, thread))
+        if not archived:
+            mine["current"].append((component, version))
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
+    ap.add_argument("--group", type=int, choices=(1, 2, 3),
+                    help="only projects on this reporting cycle: 1 is Jan, Apr, Jul, Oct")
+    add_cache_option(ap)
+    add_robots_option(ap)
+    args = ap.parse_args(argv)
+    data_dir = cache_folder("release-checks", args.cache_dir)
+    fetch = Access(USER_AGENT, DELAYS, timeout=120, respect_disallow=args.respect_disallow).json     # reads robots.txt first, and waits between requests
+    today = datetime.now(UTC).date()
+    committees = {c["id"]: c for c in fetch(COMMITTEES)}
+    try:
+        releases = atr_index(fetch, data_dir, today)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"Apache Trusted Releases: {e}", file=sys.stderr)
+        releases = None
+    # ATR's older records are copies, so take the date of the newest release by anyone.
+    dates = [r[2] for c in (releases or {}).values() for r in c["released"] if r[2] <= today.isoformat()]
+    catalog_date = day(max(dates)) if dates else None
+    wanted = args.project or [i for i, c in sorted(committees.items()) if not args.group or c.get("reporting") == args.group]
+    unknown = [p for p in wanted if p not in committees]
+    if unknown:
+        print(f"not in the committee list: {', '.join(unknown)}", file=sys.stderr)
+    wanted, failed = [p for p in wanted if p in committees], 0
+    for n, pid in enumerate(wanted, 1):
+        doc = update_project(pid, committees[pid].get("name", pid), None if releases is None else releases.get(pid, {"released": [], "current": []}),
+                             data_dir, fetch, today, catalog_date)
+        failed += doc["status"] == "degraded"
+        print(f"{n}/{len(wanted)} {pid}: {doc['status']}", flush=True)
+    print(f"{len(wanted)} projects, {failed} incomplete")
+    return 1 if failed or unknown else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

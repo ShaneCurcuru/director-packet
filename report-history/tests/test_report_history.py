@@ -1,0 +1,244 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+import json
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+import report_history as R
+
+REPORT = """## Description:
+Same words every time.
+## Project Status:
+Current project status: {state}
+Issues for the board: none
+## Membership Data:
+- No new PMC members. Last addition was Ann B. on 2020-02-13.
+- {committer}
+## Project Activity:
+{activity}"""
+QUIET = "No new committers. Last addition was Cy D on 2024-04-21."
+
+
+def page(*meetings, decisions=""):
+    out = '<h2 id="decisions">x</h2><table>' + decisions + '</table><h2 id="reports">Reports</h2>'
+    for day, body in meetings:
+        out += (f'<h3 id="{day}"><a href="2026/m.html#section-7">{day}</a> &mdash; Pat Q'
+                f'<a class="headerlink" href="#x">&para;</a></h3>\n<pre>{body}</pre>')
+    return out + "<footer>"
+
+
+def report(state="Dormant", committer=QUIET, activity="Little happened."):
+    return REPORT.format(state=state, committer=committer, activity=activity)
+
+
+ENTRY = {"name": "Foo", "href": "Foo.html"}
+TODAY = date(2026, 12, 24)
+
+
+class Parsing(unittest.TestCase):
+    def test_missing_and_filed(self):
+        m = R.parse_project(page(("2026-10-21", "No report was submitted."), ("2026-09-16", report())))["meetings"]
+        self.assertEqual(m["2026-10-21"]["kind"], "missing")
+        self.assertNotIn("state", m["2026-10-21"])
+        filed = m["2026-09-16"]
+        self.assertEqual(filed["state"]["key"], "dormant")
+        self.assertEqual(filed["reporter"], "Pat Q")
+        self.assertEqual(filed["last_pmc_addition"], {"name": "Ann B.", "date": "2020-02-13"})
+        self.assertEqual(filed["last_committer_addition"]["date"], "2024-04-21")
+        self.assertTrue(filed["source"].endswith("2026/m.html#section-7"))
+
+    def test_state_words(self):
+        for words, key, level in [
+            ("Ongoing, with low activity; trending towards Dormant.", "ongoing", "low"),
+            ("[Ongoing]", "ongoing", None), ("At risk", "at-risk", None),
+            ("Ongoing (high)", "ongoing", "high"), ("Superb", None, None),
+        ]:
+            got = R.declared_state(f"Current project status: {words}\nIssues for the board: none")
+            self.assertEqual((got["key"], got["level"]), (key, level), words)
+        self.assertNotIn("Issues", got["words"])
+        self.assertIsNone(R.declared_state("nothing here"))
+
+    def test_state_stops_at_the_next_heading_on_the_same_line(self):
+        got = R.declared_state("Current project status: Active Issues for the board: vote on\na new chair")
+        self.assertEqual((got["words"], got["key"]), ("Active", "ongoing"))
+        self.assertIsNone(R.declared_state("Current project status: Issues for the board: none"))
+
+    def test_new_committer(self):
+        r = report(committer="Eve F was added as committer on 2026-08-01")
+        self.assertEqual(R._last_addition(r, "committer"), {"name": "Eve F", "date": "2026-08-01"})
+
+    def test_action_on_a_missed_report(self):
+        m = R.parse_project(page(("2025-07-16", "No report was submitted.\n\n@Kim: follow up about\nthe Attic")))
+        self.assertEqual(m["meetings"]["2025-07-16"]["actions"], ["@Kim: follow up about the Attic"])
+
+    def test_decisions(self):
+        row = '<tr><td>2025-07-16</td><td><a href="2025/x.html#7B">Terminate</a></td><td>special order</td><td>tabled</td></tr>'
+        d = R.parse_project(page(decisions=row))["decisions"]
+        self.assertEqual((d[0]["decision"], d[0]["outcome"]), ("Terminate", "tabled"))
+
+    def test_unrecognised_page_is_an_error(self):
+        with self.assertRaises(ValueError):
+            R.parse_project("<html>maintenance</html>")
+
+    def test_index(self):
+        idx = ('<h2 id="committees"></h2><a href="HTTP_Server.html">HTTP Server</a><a href="Lucene_Net.html">Lucene.Net</a>'
+               '<a href="X.html">Sponsor Relations</a><h2 id="podlings">')
+        self.assertEqual(sorted(R.parse_index(idx)), ["httpd", "lucenenet"])
+
+    def test_similarity_ignores_generated_parts(self):
+        long = " ".join(f"word{i}" for i in range(60))
+        self.assertEqual(R.similarity(report(activity=long), report(activity=long, committer="x")), 1.0)
+        self.assertLess(R.similarity(report(activity=long), report(activity=long[::-1])), 0.5)
+        self.assertIsNone(R.similarity(report(), report()))
+
+
+class Rules(unittest.TestCase):
+    def test_every_theme_is_explained_in_the_rules_document(self):
+        text = (Path(R.__file__).parent / "RULES.md").read_text(encoding="utf-8")
+        for theme in R.phrases()["themes"]:
+            self.assertIn(f"| {theme['label']} |", text)
+
+    """phrases.toml, tested with its own examples."""
+
+    def test_examples(self):
+        for theme in R.phrases()["themes"]:
+            for s in theme["example"]:
+                self.assertTrue(R.theme_match(theme, s), f"{theme['id']} should match: {s}")
+            for s in theme["not"]:
+                self.assertFalse(R.theme_match(theme, s), f"{theme['id']} should not match: {s}")
+            self.assertTrue(theme["looks_for"] and theme["label"])
+
+    def test_themes_are_quoted_and_generated_parts_ignored(self):
+        text = report(activity="We see a lack of\nactive committers. All else is fine.\n- Is there a lack of reviewers?")
+        self.assertEqual(R.find_themes("foo", text),
+                         [{"id": "few-people", "quote": "We see a lack of active committers."}])
+        self.assertEqual(R.find_themes("incubator", text), [])
+        self.assertEqual(R.find_themes("foo", "## Description:\nHome for a lack of committers."), [])
+
+    def test_board_issue(self):
+        def words(s):
+            return R.board_issue(f"Current project status: Ongoing\n{s}\n\n## Membership Data:\nx")
+        for s in ("Issues for the board: none", "Issues for the board:\n\nThere are no issues requiring board attention.",
+                  "## Issues for the board\nN/A", "Issues for the board: Not at this time",
+                  "Issues for the board: None. We graduated in August.", "Issues for the board:"):
+            self.assertFalse(words(s)["raised"], s)
+        got = words("Issues for the board: Our chair stepped down.\nWe need advice.")
+        self.assertEqual(got, {"raised": True, "words": "Our chair stepped down. We need advice."})
+        self.assertTrue(words("Issues for the board: none, but why were we asked?")["raised"])
+        self.assertIsNone(R.board_issue("Issues and pull requests are answered quickly."))
+
+    def test_board_issue_stops_at_an_underlined_heading(self):
+        got = R.board_issue("Issues For The Board\n====\nA trademark question.\n\nActivity\n====\nMuch.")
+        self.assertEqual(got["words"], "A trademark question.")
+
+    def test_recurring_needs_two_of_the_newest_four(self):
+        def m(day, *ids):
+            return {"date": day, "source": day, "themes": [{"id": i, "quote": i} for i in ids]}
+        got = R.recurring("foo", [m("5", "chair"), m("4"), m("3", "chair", "future"), m("2"), m("1", "future")])
+        self.assertEqual([(r["id"], [x["date"] for x in r["reports"]], r["of"]) for r in got], [("chair", ["5", "3"], 4)])
+
+
+class Facts(unittest.TestCase):
+    def test_stated_release(self):
+        for text, want in [
+            ("Recent releases:\n- Foo 1.2.0 was released on 2026-05-01.\n- Foo 1.1 was released on 2026-01-01.", ("Foo 1.2.0", "2026-05-01")),
+            ("Last Foo release was 1.4.0 on Nov 4, 2024", ("1.4.0", "2024-11-04")),
+            ("- Foo 6.1 (2026-06-15) [1]", ("Foo 6.1", "2026-06-15")),
+            ("We released Foo 2.0 on 3 March 2026.", ("Foo 2.0", "2026-03-03")),
+            ("Foo 9.0 is planned for 2027-01-01. 1.0 was released on 2027-01-01", None),
+            ("Kim was added as committer on 2026-05-01", None),
+        ]:
+            got = R.stated_release(text, "2026-10-21")
+            self.assertEqual(got and (got["name"], got["date"]), want, text)
+
+    def test_late_reports(self):
+        def kinds(**days):
+            return [{"date": d.replace("d", "").replace("_", "-"), "kind": k} for d, k in days.items()]
+        got = R.mark_late(kinds(d2026_01_21="missing", d2026_02_18="missing", d2026_03_18="report"))
+        self.assertEqual(got["2026-03-18"], {"late": {"due": "2026-01-21", "months": 2}})
+        self.assertEqual(got["2026-01-21"], {"filed": "2026-03-18"})
+        # Three months on, the next report is due: the first was missed, not late.
+        got = R.mark_late(kinds(d2026_01_21="missing", d2026_04_15="report"))
+        self.assertEqual(got, {"2026-01-21": {}})
+        self.assertEqual(R.mark_late(kinds(d2026_01_21="report", d2026_02_18="report")), {})
+
+    def test_new_sentences_ignore_numbers_and_rewording(self):
+        old = "## Activity:\nWe closed 12 issues this quarter. The docs moved to a new home."
+        new = "## Activity:\nWe closed 48 issues this quarter. A summit is planned for the spring."
+        self.assertEqual(R.new_sentences(new, old), ["A summit is planned for the spring."])
+
+    def test_output_has_the_new_fields(self):
+        cache = {**R.parse_project(page(("2026-09-16", report(activity="A summit is planned for spring.")),
+                                        ("2026-06-17", report()))), "checked": "x"}
+        doc = R.build_output("foo", "Foo", "u", cache, "ok", TODAY)
+        self.assertEqual((doc["changes"]["from"], doc["changes"]["to"]), ("2026-06-17", "2026-09-16"))
+        self.assertEqual(doc["changes"]["sentences"], ["A summit is planned for spring."])
+        self.assertFalse(doc["meetings"][0]["board_issue"]["raised"])
+        self.assertEqual(doc["recurring"], [])
+
+
+class Cache(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+
+    def run_with(self, reply):
+        def fetch(url, etag=None):
+            self.sent = etag
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        return R.update_project("foo", ENTRY, self.dir, fetch, TODAY)
+
+    def test_unchanged_page_is_not_parsed_again(self):
+        self.run_with((200, page(("2026-09-16", report())), "tag1"))
+        doc = self.run_with((304, "", "tag1"))
+        self.assertEqual(self.sent, "tag1")
+        self.assertEqual((doc["status"], len(doc["meetings"])), ("ok", 1))
+
+    def test_failure_keeps_old_data_and_says_so(self):
+        self.run_with((200, page(("2026-09-16", report())), "t"))
+        for bad in (OSError("down"), (200, "<html>maintenance</html>", "t2"),
+                    (200, '<h2 id="reports">', "t3")):
+            doc = self.run_with(bad)
+            self.assertEqual((doc["status"], len(doc["meetings"])), ("degraded", 1))
+        self.assertEqual(json.loads((self.dir / "_cache/foo.json").read_text())["etag"], "t")
+
+    def test_first_failure_writes_nothing(self):
+        self.assertIsNone(self.run_with(OSError("down")))
+        self.assertFalse((self.dir / "foo.json").exists())
+
+    def test_published_meetings_stay_and_corrections_are_marked(self):
+        self.run_with((200, page(("2026-09-16", report()), ("2026-06-17", report())), "a"))
+        doc = self.run_with((200, page(("2026-09-16", report(state="Ongoing"))), "b"))
+        self.assertEqual([m["date"] for m in doc["meetings"]], ["2026-09-16", "2026-06-17"])
+        self.assertTrue(doc["meetings"][0]["revised"])
+        self.assertNotIn("revised", doc["meetings"][1])
+
+    def test_old_meetings_are_left_out_but_cached(self):
+        doc = self.run_with((200, page(("2026-09-16", report()), ("2019-01-16", report())), "a"))
+        self.assertEqual(len(doc["meetings"]), 1)
+        self.assertEqual(len(json.loads((self.dir / "_cache/foo.json").read_text())["meetings"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

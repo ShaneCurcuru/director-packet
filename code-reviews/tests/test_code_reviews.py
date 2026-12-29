@@ -1,0 +1,111 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+import json
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+import code_reviews as C
+
+TODAY = date(2026, 12, 26)
+
+
+def pull(author, *reviewers):
+    def who(login):
+        return {"login": login, "__typename": "Bot" if login.startswith("dep") else "User"}
+    return {"author": {"login": author}, "reviews": {"nodes": [{"author": who(r) if r else None} for r in reviewers]}}
+
+
+class Digest(unittest.TestCase):
+    def test_people_count_once_and_never_on_their_own(self):
+        got = C.digest([pull("kim", "ann", "ann", "kim"), pull("ann", "ann"), pull("bo", "dependabot", "copilot-reviewer", None),
+                        pull("bo", "ann", "kim")])
+        self.assertEqual(got, {"merged_read": 4, "reviewed": 2, "reviewers": {"ann": 2, "kim": 1}})
+
+    def test_months(self):
+        self.assertEqual(C.full_months(date(2026, 2, 3)), ["2025-11", "2025-12", "2026-01"])
+
+
+class Update(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+        self.asked = []
+        self.metrics = {"vcs": "github", "org": "apache", "active_repos": [
+            {"repo_name": "foo-site", "commits": 1}, {"repo_name": "foo", "commits": 9}]}
+
+    def run_with(self, pages):
+        def ask(q, after):
+            self.asked.append((q, after))
+            if isinstance(pages, Exception):
+                raise pages
+            nodes = pages if "apache/foo " in q and "2026-11" in q else []
+            return {"issueCount": len(nodes), "nodes": nodes, "pageInfo": {"hasNextPage": False, "endCursor": None}}
+        return C.update_project("foo", self.dir, lambda url: self.metrics, ask, TODAY)
+
+    def test_output(self):
+        doc = self.run_with([pull("kim", "ann"), pull("bo", "ann", "kim"), pull("bo")])
+        self.assertEqual((doc["merged"], doc["reviewed"], doc["reviewers"], doc["busiest_share"]), (3, 2, 2, 1.0))
+        self.assertEqual(doc["repos"], ["foo", "foo-site"])
+        self.assertEqual(doc["status"], "ok")
+        self.assertNotIn("ann", str(doc))  # the published file has numbers, not names
+        self.assertIn("merged:2026-09-01..2026-09-30", self.asked[0][0])
+
+    def test_finished_months_are_asked_for_once(self):
+        self.run_with([pull("kim", "ann")])
+        self.asked.clear()
+        self.run_with([])
+        self.assertEqual(self.asked, [])
+
+    def test_a_month_cut_off_at_a_lower_limit_is_read_again(self):
+        self.addCleanup(setattr, C, "MAX_PULLS", C.MAX_PULLS)
+        C.MAX_PULLS = 1
+        path = self.dir / "_cache/foo.json"
+        self.run_with([pull("kim", "ann")] * 3)
+        cache = json.loads(path.read_text())
+        cache["months"]["foo|2026-11"]["merged_read"] = 1
+        path.write_text(json.dumps(cache))
+        self.asked.clear()
+        self.run_with([])
+        self.assertEqual(self.asked, [])
+        C.MAX_PULLS = 1000
+        self.assertEqual(self.run_with([pull("kim", "ann")] * 3)["read"], 3)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_failure(self):
+        self.assertIsNone(self.run_with(OSError("no token")))
+        self.assertFalse((self.dir / "foo.json").exists())
+
+    def test_projects_without_github_are_missing_not_zero(self):
+        self.metrics = {"vcs": "svn"}
+        doc = self.run_with([])
+        self.assertEqual(doc["status"], "missing")
+        self.assertNotIn("reviewers", doc)
+
+    def test_reading_stops_at_the_cap(self):
+        def ask(q, after):
+            return {"issueCount": 999, "nodes": [pull("kim", "ann")] * 50, "pageInfo": {"hasNextPage": True, "endCursor": "x"}}
+        got = C.fetch_month(ask, "apache", "foo", "2026-11")
+        self.assertEqual((got["merged"], got["merged_read"]), (999, C.MAX_PULLS))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,182 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+import json
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+import list_activity as L
+
+TODAY = date(2026, 12, 26)
+ROSTER = {"id": "foo", "name": "Apache Foo", "roster": {
+    "kim": {"name": "Kim Lee", "date": "2020-01-01"}, "rene": {"name": "René Ørsted", "date": "2020-01-01"},
+    "ann": {"name": "Ann B. Cole", "date": "2020-01-01"}}}
+ARCHIVE = {"foo.apache.org": {"dev": 9, "commits": 9}}
+
+
+def mail(sender, subject="Hello", epoch=1796000000, mid="m1"):  # 2026-11-30
+    return {"from": sender, "subject": subject, "epoch": epoch, "mid": mid, "body": "secret"}
+
+
+class Senders(unittest.TestCase):
+    def test_classify(self):
+        for sender, subject, want in [
+            ("Kim Lee <ki...@x.org>", "Re: Plans", "person"),
+            ('"Kim Lee via dev" <de...@foo.apache.org>', "Plans", "person"),
+            ('"Kim Lee (Jira)" <ji...@apache.org>', "[jira] [Created] (FOO-1) x", "issues"),
+            ('"kim (via GitHub) via dev" <de...@foo.apache.org>', "[PR] Fix [foo]", "github"),
+            ("GitBox <gi...@apache.org>", "x", "github"),
+            ('"kim.apache.org via dev" <de...@foo.apache.org>', "(foo) branch main updated: Fix", "commits"),
+            ("Kim Lee <ki...@x.org>", "Re: (foo) branch main updated: Fix", "person"),
+            ("Kim Lee <ki...@x.org>", "Re: svn commit: r1 - /foo", "person"),
+            ("Apache Jenkins Server <je...@builds.apache.org>", "Build failed", "builds"),
+            ('"bugzilla.apache.org via dev" <de...@foo.apache.org>', "[Bug 1] New: x", "issues"),
+            ("Abbot Root-Mailer <a@x>", "x", "other"),
+            ("Kim Lee <ki...@x.org>", "Failed to parse GitHub settings in .asf.yaml in foo.git!", "other"),
+            ("Kim Lee <ki...@x.org>", "Re: WARN: project in Attic", "person"),
+            ("<bu...@apache.org>", "Buildbot retry in on foo-1.x", "builds"),
+            ("<fr...@apache.org>", "[Automation] PR Triage Summary", "other"),
+            ("<ro...@foo-vm.apache.org>", "Logwatch", "other"),
+            ("Bill Abbot <ab...@x.org>", "Hi", "person"),
+        ]:
+            self.assertEqual(L.classify(sender, subject), want, (sender, subject))
+
+    def test_roster_match(self):
+        roster = {i: p["name"] for i, p in ROSTER["roster"].items()}
+        for name, want in [("Kim Lee", "kim"), ("LEE Kim", "kim"), ("Rene Orsted", "rene"), ("Ann Cole", "ann"),
+                           ("kim.apache.org", "kim"), ("Kim", "kim"), ("Lee", None), ("Kim Leeson", None)]:
+            self.assertEqual(L.match_roster(name, roster), want, name)
+
+    def test_two_people_with_one_name_match_nobody(self):
+        self.assertIsNone(L.match_roster("Jo Li", {"a": "Jo Li", "b": "Jo Li"}))
+
+
+class Topics(unittest.TestCase):
+    def test_examples(self):
+        for t in L.topics():
+            for s in t["example"]:
+                name = "Apache Samza" if "Samza" in s else "Apache Foo"
+                self.assertEqual(L.topic_of(s, name), t["id"], s)
+            for s in t["not"]:
+                self.assertIsNone(L.topic_of(s, "Apache Foo"), s)
+
+    def test_the_attic_itself_is_left_out(self):
+        self.assertIsNone(L.topic_of("Moving Foo to the Attic", "Apache Attic"))
+
+    def test_thread_groups_votes_and_replies(self):
+        def m(at, name, subject):
+            return {"at": at, "name": name, "subject": subject, "id": at, "list": "dev"}
+        [t] = L.find_threads([m("2026-05-02T10:00", "B", "Re: [VOTE] Retire Apache Foo"),
+                              m("2026-05-01T10:00", "A", "[VOTE] Retire Apache Foo"),
+                              m("2026-05-09T10:00", "A", "[RESULT] [VOTE] Retire Apache Foo"),
+                              m("2026-05-09T10:00", "A", "Lunch")], "Apache Foo")
+        self.assertEqual((t["topic"], t["messages"], t["people"], t["first"], t["last"]),
+                         ("attic", 3, 2, "2026-05-01", "2026-05-09"))
+        self.assertTrue(t["source"].endswith("/thread/2026-05-01T10%3A00"))
+
+
+class Cached(unittest.TestCase):
+    def test_new_rules_move_old_mail(self):
+        mail = lambda name, subject: {"at": "2026-12-01T10:00", "name": name, "subject": subject, "id": "x", "list": "dev"}
+        cache = {"domain": "foo.apache.org", "checked": "2026-12-26", "months": {"dev|2026-12": {
+            "tools": {"builds": 1}, "acting": [],
+            "people": [mail("Kim Lee", "Plans"), mail("Projects", "WARN: x"), mail("bu...@apache.org", "Buildbot retry x")]}}}
+        doc = L.build_output("foo", {"roster": {}}, cache, "ok", date(2026, 12, 26))
+        self.assertEqual(doc["by_month"]["2026-12"], {"people": 1, "automated": 3, "total": 4, "tools": {"builds": 2, "other": 1}})
+
+
+class Lists(unittest.TestCase):
+    def test_lists_for_tools_are_left_out(self):
+        for name in ("robots", "bots", "commits", "issues", "builds"):
+            self.assertTrue(L.NOT_DISCUSSION.search(name), name)
+        for name in ("dev", "users", "general", "robotics"):
+            self.assertFalse(L.NOT_DISCUSSION.search(name), name)
+
+
+class Update(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+        self.asked = []
+
+    def run_with(self, months, today=TODAY):
+        def fetch(url):
+            if isinstance(months, Exception):
+                raise months
+            self.asked.append(url)
+            mails = months.get(url.split("d=")[1], [])
+            return {"emails": mails or {}, "hits": len(mails), "active_months": {m: len(v) for m, v in months.items()}}
+        return L.update_project("foo", ROSTER, ARCHIVE, self.dir, fetch, today)
+
+    def test_counts_and_people(self):
+        doc = self.run_with({"2026-11": [
+            mail("Kim Lee <k>"), mail('"René Ørsted (Jira)" <j>', "[jira] x"), mail("GitBox <g>"), mail("Stranger X <s>")]})
+        self.assertEqual({k: doc["by_month"]["2026-11"][k] for k in ("total", "people", "automated")},
+                         {"total": 4, "people": 2, "automated": 2})
+        self.assertEqual(doc["by_month"]["2026-11"]["tools"], {"issues": 1, "github": 1})
+        self.assertEqual(doc["pmc_seen"]["wrote"], ["Kim Lee"])
+        self.assertEqual(doc["pmc_seen"]["tools_only"], ["René Ørsted"])
+        self.assertEqual(doc["last_person"]["date"], "2026-11-30")
+        self.assertEqual(len(doc["by_month"]), 13)
+        self.assertFalse(any("commits" in u for u in self.asked))
+
+    def test_only_active_months_are_read_and_finished_ones_once(self):
+        data = {"2026-11": [mail("Kim Lee <k>")], "2020-01": [mail("Old <o>")]}
+        self.run_with(data)
+        self.assertEqual(len(self.asked), 2)  # this month, and November
+        self.asked.clear()
+        self.run_with(data)
+        self.assertEqual(len(self.asked), 1)  # this month again
+
+    def test_a_month_just_over_is_read_again(self):
+        data = {"2026-11": [mail("Kim Lee <k>")]}
+        self.run_with(data, date(2026, 12, 1))
+        self.asked.clear()
+        self.run_with(data, date(2026, 12, 2))
+        self.assertEqual(len(self.asked), 2)
+
+    def test_cache_keeps_no_bodies_or_addresses(self):
+        self.run_with({"2026-11": [mail("Kim Lee <ki...@x.org>")]})
+        text = (self.dir / "_cache/foo.json").read_text()
+        self.assertNotIn("secret", text)
+        self.assertNotIn("x.org", text)
+
+    def test_failure_keeps_old_data(self):
+        self.run_with({"2026-11": [mail("Kim Lee <k>")]})
+        doc = self.run_with(OSError("down"))
+        self.assertEqual((doc["status"], doc["by_month"]["2026-11"]["people"]), ("degraded", 1))
+
+    def test_first_failure_publishes_nothing(self):
+        self.assertIsNone(self.run_with(OSError("down")))
+        self.assertFalse((self.dir / "foo.json").exists())
+
+    def test_a_cut_off_answer_is_an_error(self):
+        with self.assertRaises(ValueError):
+            L.fetch_month(lambda u: {"emails": [mail("K <k>")], "hits": 2, "active_months": {}}, "dev", "foo", "2026-11")
+
+    def test_no_dev_mail_at_all(self):
+        doc = self.run_with({})
+        self.assertIsNone(doc["last_person"])
+        self.assertEqual(doc["pmc_seen"]["wrote"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

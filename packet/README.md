@@ -1,0 +1,52 @@
+# Packet
+
+The web pages, with no build step and no packages. Start them with `python3 packet/serve.py`.
+
+| Page | Shows |
+| --- | --- |
+| `index.html` | The projects expected at a meeting |
+| `project.html?id=samza` | One project: questions, facts, all checks and past reports |
+| `scanning.html` | Every check: what it asks, why, how it works, and its code |
+| `code.html` | One source file of the packet, for the links to code |
+
+## The scripts
+
+- `serve.py` shows the pages to this computer only. It puts the cache at `/cache/`, wherever it
+  is on the disk, and fetches the live files of comdev-metrics into `/cache/metrics/`, one at a
+  time with the wait that projects.apache.org asks for. Another web server cannot replace it.
+- `asf_access.py` and `cache_folder.py` are copies. Change the ones in `../access/`.
+- `sources.js` loads all data, and knows where it lives. Each source loads on its own, so
+  one failure leaves the rest of the page working.
+- `due.js` works out who is expected, from the reporting cycle in the public committee
+  list. New projects report monthly for three months. A project with no report at the
+  latest published meeting is added, though it may have reported since.
+- `project.js`, `index.js`, `scanning.js` and `codeview.js` each build one page.
+- `header.js` builds the top of a project page, and has the names of all sources.
+- `passages.js` finds the lines of a report that a "See the report" link opens.
+- `cards.js`, `people-card.js`, `release-card.js`, `settings-card.js` and `sections.js`
+  build parts of those pages.
+- `changes.js` works out what is new since the last report. Its `HOW` text explains that
+  on the page, so change both together.
+- `code.js` knows which code is behind each check. When the packet has a repository, set
+  `REPOSITORY` at the top, and the links go there instead of to `code.html`.
+- `view.js` has the small helpers that the pages share. It writes text only: no data is ever
+  treated as HTML.
+- `fake-page.js` is for the tests only.
+
+The text on `scanning.html` comes from the rules in `../questions/questions.js`, so edit it there.
+
+## The look
+
+- `style.css` holds the layout. Its colors, sizes and fonts come from `tokens.css`, which is
+  generated: change `../design/tokens.json` instead. See [DESIGN.md](../design/DESIGN.md).
+- `evidence/` holds the labels, dates and notes about evidence. See
+  [its own DESIGN.md](evidence/DESIGN.md).
+- `fonts/` holds the heading font and its license.
+
+## Limits of the live data
+
+- Mailing list counts include automated mail, unless `list-activity` has data for the project.
+- The packet's release dates come from the release catalog through comdev-metrics. An older
+  date can be the day the files were moved to the archive.
+- Monthly participant counts are not shown. On 24 December 2026 the live data had lost most
+  months before October 2026. A fix is proposed: see [upstream/](../upstream/README.md).

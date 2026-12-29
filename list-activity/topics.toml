@@ -1,0 +1,68 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements. See the LICENSE file.
+#
+# Threads list-activity looks for, by subject line. Edit this file, run the
+# tests, then run  python3 list-activity/list_activity.py --rebuild  to apply it.
+#
+# - Only mail written by people is searched, so commit and issue notices with
+#   the same words do not count.
+# - "Re:", "Fwd:" and similar marks are removed first.
+# - {name} stands for the project's name. Upper and lower case are the same.
+# - The first topic that fits wins, so keep them in this order.
+#
+# Patterns are Python regular expressions. Write them in 'single quotes'.
+
+[[topic]]
+id = "attic"
+label = "Attic or ending the project"
+looks_for = "The Attic, or retiring, ending or dissolving the project or its PMC. Retiring one component does not count."
+patterns = [
+  '''\battic\b''',
+  '''\b(?:retir\w+|terminat\w+|dissolv\w+|sunset\w*|end(?:ing)?|clos(?:e|ing)|wind\w* down|shut\w* down)\s+(?:of\s+)?(?:the\s+|this\s+|our\s+)?(?:entire\s+|whole\s+)?(?:project|pmc|(?:apache\s+)?{name})\s*(?:$|[?!.,:;()\[]|project\b|pmc\b)''',
+]
+example = [
+  "[NOTICE] Apache Samza likely moving to the Attic in January",
+  "[DISCUSS] Retire Apache Foo?",
+  "[VOTE] Terminate the project",
+]
+not = [
+  "[VOTE] Retire Log4j Scala API",
+  "[VOTE] Sunsetting cordova-serve",
+  "Retiring the Foo Python client",
+]
+
+[[topic]]
+id = "roll-call"
+label = "Roll call"
+looks_for = "A roll call, or asking who is still here."
+patterns = [
+  '''\broll[ -]?call\b''',
+  '''\b(?:anyone|anybody|who(?:'s| is)|is there (?:anyone|anybody))\s+(?:is\s+)?(?:still\s+)?(?:out\s+)?(?:here|there|around|active|alive|listening)\b''',
+  '''\bpmc\s+(?:presence|activity|availability|attendance)\s*(?:check|poll)?\b''',
+]
+example = ["[ROLL CALL] Apache Foo PMC", "Is anyone still here?", "PMC availability check"]
+not = ["Call for papers", "Is there anyone who can explain this error"]
+
+[[topic]]
+id = "status"
+label = "State or future of the project"
+looks_for = "A thread about the state, health or future of the whole project, or whether it is still maintained."
+patterns = [
+  '''\b(?:status|state|health|future|direction|viability|sustainability|survival)\s+of\s+(?:the\s+|this\s+|our\s+)?(?:project|pmc|community|(?:apache\s+)?{name})\s*(?:$|[?!.,:;()\[]|project\b|community\b)''',
+  '''\b(?:project|pmc|community|{name})(?:'s)?\s+(?:status|health|future|viability|sustainability|direction|dormant|inactive)\s*(?:$|[?!.,:;()\[])''',
+  '''\bis\s+(?:the\s+|this\s+)?(?:project|(?:apache\s+)?{name})\s+(?:project\s+)?(?:still\s+)?(?:dead|dying|alive|active|maintained|dormant|abandoned|inactive|supported)\b''',
+]
+unless = '''\bboard report\b|\b(?:build|release|ci|test|page|badge|code|bar)\s+status\b'''
+example = [
+  "The future of Foo",
+  "[DISCUSS] State of the project",
+  "Is this project still maintained?",
+  "Foo project status",
+]
+not = [
+  "status of approval of v.1.0.0",
+  "Xalan-J xsl 3 implementation status",
+  "Future of the Foo Python client",
+  "Foo future Mac incompatibility",
+  "Draft board report: project status",
+]

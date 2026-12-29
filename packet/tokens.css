@@ -1,0 +1,59 @@
+/* Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements. See the LICENSE file.
+ *
+ * Generated from design/tokens.json by design/build.js. Do not edit. */
+:root {
+  color-scheme: light dark;
+  --dp-primary: light-dark(#b84600, #f0a36b);
+  --dp-link: light-dark(#1f5fa8, #8dbcf0);
+  --dp-source-link: light-dark(#7c297d, #d9a0da);
+  --dp-focus: light-dark(#1f5fa8, #8dbcf0);
+  --dp-surface-page: light-dark(#f7f8fa, #16191e);
+  --dp-surface-card: light-dark(#ffffff, #1f242b);
+  --dp-surface-inset: light-dark(#f7f8fa, #16191e);
+  --dp-text-default: light-dark(#1d2129, #e4e6ea);
+  --dp-text-muted: light-dark(#5a6270, #a3abb8);
+  --dp-border-default: light-dark(#d9dde3, #383e48);
+  --dp-border-control: light-dark(#7b8493, #7b8493);
+  --dp-masthead-surface: light-dark(#242930, #242930);
+  --dp-masthead-text: light-dark(#ffffff, #ffffff);
+  --dp-masthead-rule: light-dark(#e8762c, #e8762c);
+  --dp-source-ok-surface: light-dark(#e3f3e6, #1b3522);
+  --dp-source-ok-text: light-dark(#24602d, #9ad3a5);
+  --dp-source-partial-surface: light-dark(#fdf1cf, #3a2f14);
+  --dp-source-partial-text: light-dark(#735000, #ecc979);
+  --dp-source-missing-surface: light-dark(#eceff3, #383e48);
+  --dp-source-missing-text: light-dark(#5a6270, #a3abb8);
+  --dp-font-family-heading: Roboto, Helvetica, Arial, sans-serif;
+  --dp-font-family-body: system-ui, Helvetica, Arial, sans-serif;
+  --dp-font-family-report: ui-monospace, Menlo, Consolas, monospace;
+  --dp-font-weight-regular: 400;
+  --dp-font-weight-medium: 500;
+  --dp-font-weight-strong: 600;
+  --dp-typography-page-title: 500 1.75rem/1.2 Roboto, Helvetica, Arial, sans-serif;
+  --dp-typography-section-title: 500 1.25rem/1.3 Roboto, Helvetica, Arial, sans-serif;
+  --dp-typography-masthead: 500 1.125rem/1.2 Roboto, Helvetica, Arial, sans-serif;
+  --dp-typography-question: 600 1rem/1.4 system-ui, Helvetica, Arial, sans-serif;
+  --dp-typography-body: 400 1rem/1.5 system-ui, Helvetica, Arial, sans-serif;
+  --dp-typography-body-strong: 600 1rem/1.5 system-ui, Helvetica, Arial, sans-serif;
+  --dp-typography-label: 600 0.875rem/1.4 system-ui, Helvetica, Arial, sans-serif;
+  --dp-typography-small: 400 0.875rem/1.5 system-ui, Helvetica, Arial, sans-serif;
+  --dp-typography-report: 400 0.875rem/1.5 ui-monospace, Menlo, Consolas, monospace;
+  --dp-spacing-xs: 0.25rem;
+  --dp-spacing-sm: 0.5rem;
+  --dp-spacing-md: 0.75rem;
+  --dp-spacing-lg: 1rem;
+  --dp-spacing-xl: 1.5rem;
+  --dp-spacing-2xl: 2.25rem;
+  --dp-spacing-layout-page: 72rem;
+  --dp-spacing-layout-column: 26rem;
+  --dp-spacing-layout-evidence: 52rem;
+  --dp-spacing-layout-prose: 46rem;
+  --dp-rounded-sm: 4px;
+  --dp-rounded-md: 8px;
+  --dp-rounded-full: 999px;
+  --dp-stroke-hairline: 1px;
+  --dp-stroke-focus: 2px;
+  --dp-stroke-masthead: 4px;
+  --dp-shadow-card: 0 1px 3px 0 light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.5));
+}

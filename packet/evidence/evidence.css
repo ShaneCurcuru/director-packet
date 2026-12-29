@@ -1,0 +1,49 @@
+/* Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements. See the LICENSE file. */
+
+/* Evidence metadata: how sure we are of a fact, never the fact itself.
+ * DESIGN.md in this folder explains it. Values match tokens.json. */
+:root {
+  --ev-text: var(--dp-text-muted, light-dark(#5a6270, #a3abb8));
+  --ev-edge: var(--dp-border-control, light-dark(#7b8493, #7b8493));
+  --ev-note: var(--dp-surface-card, light-dark(#ffffff, #1f242b));
+  --ev-met-surface: light-dark(#edf3ec, #26302a);
+  --ev-met-text: light-dark(#4d6650, #a9c0aa);
+  --ev-met-edge: light-dark(#7f9a80, #6f8a71);
+  --ev-person-surface: light-dark(#f7f2e2, #322e22);
+  --ev-person-text: light-dark(#6b5c33, #cbbd92);
+  --ev-person-edge: light-dark(#a08d55, #8f8052);
+  --ev-not-met-surface: light-dark(#f6eceb, #352828);
+  --ev-not-met-text: light-dark(#7b4f4b, #d0aaa6);
+  --ev-not-met-edge: light-dark(#b0817c, #97706c);
+  --ev-font-size: .8125rem;
+  --ev-label-weight: 600;
+  --ev-gap: .5rem;
+  --ev-label-radius: 2px;
+  --ev-note-width: 32rem;
+  --ev-line-met: solid;
+  --ev-line-not-met: double;
+  --ev-line-unknown: dashed;
+  --ev-line-person: dotted;
+}
+.ev-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ev-gap); margin: .35rem 0;
+  color: var(--ev-text); font-size: var(--ev-font-size); font-variant-numeric: tabular-nums; }
+.ev-label { display: inline-block; padding: 0 .4em; white-space: nowrap; color: var(--ev-text);
+  font-size: var(--ev-font-size); font-weight: var(--ev-label-weight); line-height: 1.5;
+  border: 1px solid var(--ev-edge); border-radius: var(--ev-label-radius); }
+.ev-label.met { background: var(--ev-met-surface); color: var(--ev-met-text); border-color: var(--ev-met-edge); border-style: var(--ev-line-met); }
+.ev-label.not-met { background: var(--ev-not-met-surface); color: var(--ev-not-met-text); border-color: var(--ev-not-met-edge); border-style: var(--ev-line-not-met); border-width: 3px; }
+.ev-label.unknown { border-style: var(--ev-line-unknown); }
+.ev-label.person { background: var(--ev-person-surface); color: var(--ev-person-text); border-color: var(--ev-person-edge); border-style: var(--ev-line-person); border-width: 2px; }
+.ev-date { color: var(--ev-text); font-size: var(--ev-font-size); }
+.ev-how { font: inherit; font-size: var(--ev-font-size); color: var(--ev-text); background: none; border: 0; padding: 0;
+  cursor: pointer; text-decoration: underline dotted; text-underline-offset: .2em; }
+.ev-note { max-width: min(var(--ev-note-width), calc(100vw - 2rem)); padding: 1rem; color: var(--dp-text-default, CanvasText);
+  background: var(--ev-note); border: 1px solid var(--ev-edge); border-radius: var(--ev-label-radius);
+  font-size: var(--ev-font-size); line-height: 1.5; }
+.ev-note p { margin: 0 0 var(--ev-gap); }
+.ev-note p:last-child { margin: 0; }
+@media print {
+  .ev-how { display: none; }
+  .ev-note[popover] { display: block; position: static; max-width: none; padding: 0; border: 0; }
+}

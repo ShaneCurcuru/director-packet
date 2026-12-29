@@ -1,0 +1,316 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ask, compareRelease, fullMonths, LIMITS, monthsBefore, RULES, THRESHOLDS } from "./questions.js";
+
+const today = "2026-12-24";
+const filed = (date, words, key, more = {}) => ({
+  date, kind: "report", state: { words, key }, actions: [], text: "Quiet.", source: `r/${date}`, ...more,
+});
+const missed = (date, actions = []) => ({ date, kind: "missing", actions, source: `r/${date}` });
+
+function healthy(over = {}) {
+  return {
+    today,
+    reports: { status: "ok", doc: { decisions: [], meetings: [
+      filed("2026-10-21", "Ongoing", "ongoing", { last_committer_addition: { date: "2026-08-01" } }),
+      filed("2026-07-15", "Ongoing", "ongoing")] } },
+    roster: { status: "ok", size: 12, last: { date: "2026-02-01" } },
+    releases: { status: "ok", last: { name: "Foo 2", date: "2026-05-01" } },
+    lists: { status: "ok", lists: [{ list_name: "dev", active_months: { "2026-09": 40, "2026-10": 30 } }] },
+    code: { status: "ok", commits: 300, committers: 14, absenceFactor: 4 },
+    ...over,
+  };
+}
+const ids = (e) => ask(e).questions.map((q) => q.id);
+
+test("a healthy project raises nothing", () => assert.deepEqual(ids(healthy()), []));
+
+test("months cross the year", () => {
+  assert.equal(monthsBefore("2026-01-10", 1), "2025-12");
+  assert.deepEqual(fullMonths("2026-02-10"), ["2025-11", "2025-12", "2026-01"]);
+  assert.deepEqual(fullMonths("2026-12-24", 3, 3), ["2026-06", "2026-07", "2026-08"]);
+});
+
+test("a project like Samza", () => {
+  const e = healthy({
+    reports: { status: "ok", doc: {
+      decisions: [{ date: "2025-07-16", decision: "Terminate", outcome: "tabled" }],
+      meetings: [missed("2026-11-18"), missed("2026-10-21", ["@Kim: call the PMC"]),
+        filed("2026-09-16", "Dormant", "dormant", { last_committer_addition: { date: "2024-04-21" } }),
+        filed("2026-04-15", "Ongoing", "ongoing")] } },
+    roster: { status: "ok", size: 17, last: { date: "2020-02-14" } },
+    releases: { status: "ok", last: { name: "Samza 1.8.0", date: "2023-01-13" } },
+    lists: { status: "ok", lists: [{ list_name: "dev", active_months: { "2026-12": 9 } }] },
+    code: { status: "ok", commits: 1, committers: 1, absenceFactor: 1 },
+  });
+  assert.deepEqual(ids(e), ["missed-reports", "state-changed", "dormant-oversight", "board-action",
+    "open-decision", "no-new-pmc", "no-new-committer", "no-release", "quiet-dev-list"]);
+});
+
+test("a dormant project that names its three PMC members", () => {
+  const e = healthy();
+  e.reports.doc.meetings = [filed("2026-10-21", "Dormant", "dormant",
+    { text: "At least three PMC members remain available." })];
+  assert.ok(!ids(e).includes("dormant-oversight"));
+});
+
+test("missing evidence skips a rule and never reads as zero", () => {
+  const gone = { status: "missing" };
+  const { questions, skipped } = ask({ today, reports: gone, roster: gone, releases: gone, lists: gone, code: gone });
+  assert.deepEqual(questions, []);
+  assert.equal(skipped.length, RULES.length);
+  assert.deepEqual(ask({ today }).questions, []);
+});
+
+test("degraded evidence is marked", () => {
+  const e = healthy({ releases: { status: "degraded", last: null } });
+  assert.deepEqual(ask(e).questions.map((q) => [q.id, q.partial]), [["no-release", true]]);
+});
+
+test("user threads need enough of them to count", () => {
+  const users = (threads, unanswered) => healthy({ lists: { status: "ok", lists: [
+    { list_name: "dev", active_months: { "2026-11": 50 } },
+    { list_name: "users", active_months: {}, replies_by_month: { "2026-11": { threads, unanswered } } }] } });
+  assert.deepEqual(ids(users(9, 9)), []);
+  assert.deepEqual(ids(users(10, 5)), ["unanswered-users"]);
+});
+
+test("every question has a reason, and no rule repeats an id", () => {
+  assert.equal(new Set(RULES.map((r) => r.id)).size, RULES.length);
+  const e = healthy({ code: { status: "ok", commits: 50, committers: 2, absenceFactor: 1 } });
+  const [q] = ask(e).questions;
+  assert.match(q.because, /2 people committed/);
+});
+
+test("reports with no meetings do not crash", () => {
+  assert.deepEqual(ids(healthy({ reports: { status: "ok", doc: { meetings: [], decisions: [] } } })), []);
+});
+
+test("a committee without dev@ is judged by its other discussion lists", () => {
+  const lists = (n) => ({ status: "ok", source: "https://x/", lists: [
+    { list_name: "general", active_months: { "2026-11": n } },
+    { list_name: "commits", active_months: { "2026-11": 900 } }] });
+  const ids = (n) => ask({ today: "2026-12-24", lists: lists(n) }).questions.map((q) => q.id);
+  assert.deepEqual(ids(90), []);
+  assert.deepEqual(ids(1), ["quiet-dev-list"]);
+});
+
+const label = (e, id) => ask(e).evidence.find((r) => r.id === id)?.status;
+const activity = (over = {}) => ({ status: "ok", asOf: "2026-12-25", doc: {
+  source: "https://l/", threads: [], last_person: { date: "2026-11-02", source: "https://l/t" },
+  by_month: { "2026-11": { people: 9, automated: 90 } },
+  pmc_seen: { from: "2026-06", to: "2026-12", roster: 12, wrote: ["A", "B", "C"], tools_only: [] }, ...over } });
+
+test("every rule that applies has one label, and missing data is always unknown", () => {
+  const { evidence } = ask({ today });
+  assert.equal(evidence.length, RULES.length);
+  assert.ok(evidence.every((r) => r.status === "unknown" && r.asOf === null));
+  for (const r of ask(healthy({ activity: activity() })).evidence) {
+    assert.ok(["met", "not-met", "unknown", "person"].includes(r.status), r.id);
+    assert.ok(r.found && r.expects, r.id);
+  }
+});
+
+test("a fact the report does not give is unknown, not met", () => {
+  const e = healthy();
+  delete e.reports.doc.meetings[0].last_committer_addition;
+  assert.equal(label(e, "no-new-committer"), "unknown");
+  assert.equal(label(e, "stated-release"), "unknown");
+  assert.equal(label(e, "board-issue"), "unknown");
+});
+
+test("the date is that of the oldest source used", () => {
+  const e = healthy();
+  e.reports.asOf = "2026-10-21";
+  e.releases = { ...e.releases, asOf: "2026-12-20", all: [] };
+  assert.equal(ask(e).evidence.find((r) => r.id === "stated-release").asOf, "2026-10-21");
+});
+
+test("what only people can settle needs a person", () => {
+  const e = healthy({ activity: activity({ pmc_seen: { from: "a", to: "b", roster: 12, wrote: ["A"], tools_only: ["B"] },
+    threads: [{ label: "Roll call", subject: "Who is here?", last: "2026-11-01", messages: 2, people: 1, source: "https://l/1" }] }) });
+  e.reports.doc.meetings[0].board_issue = { raised: true, words: "We need a chair" };
+  const got = ask(e).questions.filter((q) => q.status === "person").map((q) => q.id);
+  assert.deepEqual(got, ["board-issue", "few-pmc-seen", "future-threads"]);
+});
+
+test("PMC members seen through Jira or GitHub count towards three", () => {
+  const seen = { from: "a", to: "b", roster: 12, wrote: ["A"], tools_only: ["B", "C"] };
+  assert.equal(label(healthy({ activity: activity({ pmc_seen: seen }) }), "few-pmc-seen"), "met");
+  assert.equal(label(healthy({ activity: activity({ pmc_seen: null }) }), "few-pmc-seen"), "unknown");
+});
+
+test("mail by tools does not make a quiet list look busy", () => {
+  const e = healthy({ activity: activity({ by_month: { "2026-11": { people: 2, automated: 900 } } }) });
+  const q = ask(e).questions.find((x) => x.id === "quiet-dev-list");
+  assert.match(q.because, /2 messages written by people .* and 900 sent by tools/);
+  assert.match(q.because, /2026-11-02/);
+  // Without list-activity the rule falls back to the metrics, which count all mail.
+  assert.equal(label(healthy({ activity: { status: "missing" } }), "quiet-dev-list"), "met");
+});
+
+test("the stated release against the catalog", () => {
+  const all = [{ name: "Foo 2.0.1", date: "2025-08-11" }, { name: "Foo 1.9.6", date: "2022-04-13" }];
+  const kind = (name, date, text = "") => compareRelease({ date: "2026-08-19", text, stated_release: name && { name, date } }, { all }).kind;
+  assert.equal(kind("Foo 2.0.1", "2025-08-20"), "agree");
+  assert.equal(kind("Foo 1.9.6", "2022-04-12"), "older");
+  assert.equal(kind("Foo 1.9.6", "2022-04-12", "We also shipped 2.0.1."), "agree");
+  assert.equal(kind("Foo 3.0", "2026-08-01"), "unlisted");
+  assert.equal(kind(null), "none");
+  // A release after the report was written does not make the report wrong.
+  assert.equal(compareRelease({ date: "2025-08-20", text: "", stated_release: { name: "1.9.6", date: "2022-04-12" } }, { all }).kind, "agree");
+});
+
+test("late and recurring", () => {
+  const e = healthy();
+  const late = (date) => filed(date, "Ongoing", "ongoing", { late: { due: "2026-01-01", months: 1 } });
+  e.reports.doc.meetings.push(late("2026-02-18"), late("2025-11-19"), late("2025-08-20"));
+  e.reports.doc.recurring = [{ id: "chair", label: "Change of chair", of: 4, reports: [
+    { date: "2026-10-21", quote: "New chair wanted.", source: "r/a" }, { date: "2026-07-15", quote: "x", source: "r/b" }] }];
+  assert.deepEqual(ids(e), ["late-reports", "recurring-issue"]);
+});
+
+test("one reviewer", () => {
+  const reviews = (merged, reviewers) => ({ status: "ok", doc: { merged, read: merged, reviewed: merged, reviewers, covers: { from: "a", to: "b" }, source: "https://g/" } });
+  assert.equal(label(healthy({ reviews: reviews(12, 1) }), "few-reviewers"), "not-met");
+  assert.equal(label(healthy({ reviews: reviews(12, 4) }), "few-reviewers"), "met");
+  assert.equal(label(healthy({ reviews: reviews(3, 1) }), "few-reviewers"), "unknown");
+});
+
+// --- The "scanning questions" page shows these texts, so they must keep up with the code. ---
+
+test("every rule explains itself", () => {
+  for (const r of RULES) {
+    assert.ok(r.asks?.length, `${r.id} needs asks: the questions it can raise`);
+    assert.ok(r.about?.length > 30, `${r.id} needs about: why a Director might ask`);
+    assert.ok(typeof r.how === "function" && r.how(THRESHOLDS).length > 30, `${r.id} needs how: what is checked`);
+    assert.doesNotMatch(r.how(THRESHOLDS), /undefined|NaN|\$\{/, r.id);
+  }
+});
+
+test("asks lists exactly the questions the code of each rule can raise", () => {
+  for (const r of RULES) {
+    const inCode = [...r.check.toString().matchAll(/"([^"\n]*\?)"/g)].map((m) => m[1]);
+    assert.deepEqual([...new Set(inCode)].sort(), [...r.asks].sort(), r.id);
+  }
+});
+
+test("every limit a director can set explains itself and has a sound default", () => {
+  for (const [name, l] of Object.entries(LIMITS)) {
+    assert.ok(l.means?.length > 15, `${name} needs means: what the number is`);
+    assert.ok(l.min <= l.value && l.value <= l.max, `${name}: the default is outside its own range`);
+    assert.equal(THRESHOLDS[name], l.value);
+  }
+});
+
+test("every limit shows up in an explanation, at any value it can take", () => {
+  for (const [name, l] of Object.entries(LIMITS)) {
+    const other = l.value === l.max ? l.min : l.max;
+    assert.ok(RULES.some((r) => r.how(THRESHOLDS) !== r.how({ ...THRESHOLDS, [name]: other })), `no explanation mentions ${name}`);
+    for (const value of [l.min, l.max]) {
+      for (const r of RULES) assert.doesNotMatch(r.how({ ...THRESHOLDS, [name]: value }), /\b1 (years|months|days|times|commits|threads)\b|undefined|NaN/, `${r.id}, ${name} ${value}`);
+    }
+  }
+});
+
+test("what a check looks for follows the limit too", () => {
+  const looksFor = (id, more) => ask({ today }, { ...THRESHOLDS, ...more }).evidence.find((r) => r.id === id).expects;
+  for (const [id, limit] of [["chair-changed", "yearsSameChair"], ["no-new-pmc", "yearsWithoutPmc"], ["no-new-committer", "yearsWithoutCommitter"], ["no-release", "yearsWithoutRelease"]]) {
+    assert.match(looksFor(id, { [limit]: 8 }), /past 8 years$/, id);
+    assert.match(looksFor(id, { [limit]: 1 }), /past year$/, id);
+  }
+});
+
+test("the chair question follows the number of years you set", () => {
+  const e = { today, people: { status: "ok", doc: { project: "foo", size: { pmc: 5, year_ago: null }, chair: chair({ since: "2020-06-01" }) } } };
+  const label = (years) => ask(e, { ...THRESHOLDS, yearsSameChair: years }).evidence.find((r) => r.id === "chair-changed").status;
+  assert.equal(label(5), "not-met");
+  assert.equal(label(8), "met");
+});
+
+// --- Chair and roster log: rules from the roster-changes module ---
+
+const chair = (over) => ({ answer: "changed", name: "Kim Lee", since: "2024-02-21", source: "https://x/m", minutes: true,
+  previous: { name: "Bo Ek" }, roster: { result: "agree", names: ["Kim Lee"], date: today }, ...over });
+const run = (id, doc) => {
+  const rule = RULES.find((r) => r.id === id);
+  const got = rule.check({ today, people: { status: "ok", doc: { project: "foo", ...doc } } }, THRESHOLDS);
+  if (got.question) assert.ok(rule.asks.includes(got.question));
+  return got;
+};
+
+test("a recent change answers the question without raising it", () => {
+  assert.equal(run("chair-changed", { chair: chair() }).met, "On 2024-02-21, 2 years ago: Kim Lee took over from Bo Ek.");
+});
+test("a chair of five years or more raises it", () => {
+  assert.match(run("chair-changed", { chair: chair({ since: "2016-02-21" }) }).because, /10 years ago/);
+});
+test("a first chair is never, not unknown", () => {
+  const c = chair({ answer: "never", previous: null, since: "2014-02-19" });
+  assert.match(run("chair-changed", { chair: c }).because, /^Never\. Kim Lee has been chair since the Board established/);
+});
+test("a decision without minutes says so", () => {
+  assert.match(run("chair-changed", { chair: chair({ since: "2026-12-14", minutes: false }) }).met, /not published yet/);
+});
+test("a different name in the roster needs a person", () => {
+  const got = run("chair-changed", { chair: chair({ roster: { result: "differ", names: ["Al Fa"], date: today } }) });
+  assert.equal(got.person, true);
+  assert.match(got.because, /Al Fa/);
+});
+test("unknown stays unknown", () => {
+  assert.equal(run("chair-changed", { chair: { answer: "unknown", why: "No list." } }).unknown, "No list.");
+});
+
+const people = (pmc, then) => ({ covers: { roster: today }, size: { pmc, source: "https://x/r", year_ago: then && { date: "2025-12-17", pmc: then, source: "https://x/a" } },
+  departures: { watching_since: "2026-12-01", found: [{ kind: "pmc-left", name: "Al Fa" }] } });
+test("a smaller PMC", () => {
+  assert.match(run("pmc-shrank", people(7, 9)).because, /7 members.*said 9\. Left since 2026-12-01: Al Fa\./);
+  assert.ok(run("pmc-shrank", people(8, 9)).met);
+  assert.ok(run("pmc-shrank", people(null, 9)).unknown);
+  assert.ok(run("pmc-shrank", people(8, null)).unknown);
+});
+
+// --- Website links: from the site-links module ---
+
+const websiteLink = (id, state, more = {}) => ({ id, label: id, required: true, state, href: state === "other" ? `https://x.org/${id}` : null, ...more });
+const website = (...links) => healthy({ website: { status: "ok", asOf: "2026-12-26", doc: { source: "https://whimsy.example/foo", site: "https://foo.apache.org/", policy: "https://policy.example/", links } } });
+const websiteRow = (e) => ask(e).evidence.find((r) => r.id === "website-links");
+
+test("a missing required website link raises a question and names the link", () => {
+  const e = website(websiteLink("license", "found"), websiteLink("privacy", "not_found"), websiteLink("events", "not_found", { required: false }));
+  const q = ask(e).questions.find((x) => x.id === "website-links");
+  assert.equal(q.question, "Could the PMC add the missing links to its website?");
+  assert.match(q.because, /privacy/);
+  assert.doesNotMatch(q.because, /events/);
+});
+
+test("a required link that goes elsewhere raises its own question", () => {
+  const q = ask(website(websiteLink("license", "found"), websiteLink("privacy", "other"))).questions.find((x) => x.id === "website-links");
+  assert.equal(q.question, "Should these links go to the pages that ASF policy names?");
+  assert.match(q.because, /https:\/\/x\.org\/privacy/);
+});
+
+test("a website that could not be read is unknown, and a missing recommended link is not a gap", () => {
+  assert.equal(websiteRow(website(websiteLink("license", "found"), websiteLink("privacy", "unknown"))).status, "unknown");
+  assert.equal(websiteRow(healthy({ website: { status: "missing", detail: "not in the scan" } })).status, "unknown");
+  assert.equal(websiteRow(website(websiteLink("license", "found"), websiteLink("events", "not_found", { required: false }))).status, "met");
+});

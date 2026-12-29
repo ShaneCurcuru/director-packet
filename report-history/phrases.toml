@@ -1,0 +1,152 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements. See the LICENSE file.
+#
+# The phrases report-history looks for in Board reports. This file is the
+# whole rule book: edit it, run the tests, then run
+#     python3 report-history/report_history.py --rebuild
+# to apply it to the stored reports without downloading anything.
+#
+# How a phrase is matched
+#   - Each report is split into sentences and list items. Headings, questions
+#     and the generated description and membership sections are left out.
+#   - Upper and lower case are the same. [^.] keeps a match inside a sentence.
+#   - A match is dropped if a word such as "no" or "without" comes just before
+#     it, or if the theme's own `unless` pattern is found in the sentence.
+#   - Each `example` is a real or lightly shortened sentence from a report, and
+#     each `not` is a sentence that must not match. The tests check them all.
+#
+# Patterns are Python regular expressions. Write them in 'single quotes'.
+
+# These committees report on other projects, so a phrase in their report is
+# rarely about themselves. No themes are looked for in them.
+skip_projects = ["incubator", "attic"]
+
+# Text after "Issues for the Board" that means there are none. "None. We did
+# graduate" counts as none, but "None, but why were we asked?" does not.
+[board_issue]
+none = [
+  '''^\W*none\b(?!\W*(?:but|however|except|although))''',
+  '''^\W*all good\b''',
+  '''^\W*$''',
+  '''^\W*(?:n\W?/?\W?a|nil|nothing|ok|no|nono)\b\W*(?:$|at this time|for now|currently|this (?:quarter|month|time)|to report|so far)''',
+  '''^\W*(?:no|not)\s+(?:\w+\s+){0,3}(?:is[su]+es?|concerns?|problems?|items?|matters?|questions?|blockers?)\b''',
+  '''^\W*(?:there (?:are|is|were)|we have|the (?:pmc|project) (?:has|is)|we are)\s+(?:\w+\s+){0,3}?(?:no|not|nothing|none)\b''',
+  '''^\W*(?:not )?(?:at this time|at the moment|currently|ongoing)\W*$''',
+  '''^\W*nothing\b''',
+  '''^\W*issues? for the board:?\s*(?:none|no)\b''',
+]
+
+[[theme]]
+id = "few-people"
+label = "Too few active people"
+looks_for = "A shortage of committers, PMC members, reviewers or volunteers, or falling engagement by them."
+patterns = [
+  '''\b(?:lack of|not enough|too few|insufficient|shortage of|only (?:a )?few|(?:very )?small number of|need(?:s|ed)? more|fewer)\b[^.]{0,50}\b(?:committers?|pmc members?|maintainers?|reviewers?|contributors?|volunteers?|active people|participation|pmc engagement)\b''',
+  '''\b(?:declin\w+|low|limited|insufficient)\s+(?:active\s+)?(?:pmc|committer|contributor|reviewer|maintainer)\b[^.]{0,25}\b(?:engagement|participation|activity|bandwidth|availability|oversight)''',
+  '''\bstruggl\w+[^.]{0,40}\b(?:bandwidth|reviewers?|volunteers?|manpower)\b''',
+  '''\b(?:insufficient|not have sufficient|minimal)\s+(?:\w+\s+){0,2}(?:oversight|viability)\b''',
+  '''\black of interest\b''',
+]
+example = [
+  "The project continues to suffer from a lack of active committers and PMC members available to review contributions.",
+  "Declining PMC and committer engagement",
+  "At the moment we struggle with committer bandwidth for reviewing contributions.",
+  "The project may not have sufficient oversight from the PMC",
+]
+not = [
+  "We see no lack of active committers.",
+  "The poll had low participation in one time zone.",
+]
+
+[[theme]]
+id = "chair"
+label = "Change of chair"
+looks_for = "The chair stepping down, being replaced or being inactive, or the PMC choosing a new one."
+patterns = [
+  '''\b(?:new|next|replac\w+|chang\w+|rotat\w+|elect\w*|successor)\b[^.]{0,30}\bchair(?:person|man|woman)?\b''',
+  '''\bchair\b[^.]{0,60}\b(?:step(?:s|ped|ping)?\s+down|resign\w*|be replaced|replacement|rotat\w+|(?:not|no longer)\s+(?:\w+\s+){0,2}active)\b''',
+]
+example = [
+  "The PMC is currently in process of discussing nominations for a new PMC Chair.",
+  "Our current Chair has stepped down effective immediately.",
+]
+not = ["The chair thanked the release manager."]
+
+[[theme]]
+id = "release-held-up"
+label = "Release held up"
+looks_for = "A release that is delayed, blocked or waiting, or that has nobody to manage it."
+patterns = [
+  '''\breleases?\b[^.]{0,60}\b(?:(?:is|are|was|were|been|still)\s+(?:\w+\s+)?(?:delayed|blocked|stalled|postponed|overdue|stuck)|on hold)\b''',
+  '''\b(?:delay\w*|blocked|blocking|postpone\w*)\s+(?:of\s+|in\s+)?(?:the|our|a|this|making)?\s*(?:\w+\s+)?releases?\b''',
+  '''\b(?:lack of|need|missing|without)\s+(?:a\s+)?release managers?\b''',
+]
+example = [
+  "The release has been delayed due to some personal circumstances of the release manager.",
+  "Themes are insufficient contributor engagement, delayed releases.",
+]
+not = ["Block tables are faster in this release."]
+
+[[theme]]
+id = "security-load"
+label = "Security reports waiting or piling up"
+looks_for = "Security issues described as outstanding, unpublished or a backlog, and the load from AI-written reports."
+patterns = [
+  '''\b(?:security (?:issues?|reports?|fix\w*|findings?|vulnerabilit\w+)|cves?)\b[^.]{0,80}\b(?:outstanding|unresolved|pending|backlog|overwhelm\w*|(?:not|haven.t|hasn.t|weren.t)\s+(?:yet\s+)?(?:been\s+)?(?:published|resolved|fixed|addressed))\b''',
+  '''\b(?:outstanding|unresolved|backlog of|deluge of|flood of|long running)\b[^.]{0,40}\b(?:security|cves?|vulnerabilit\w+)\b''',
+  '''\b(?:ai|llm)[- ](?:generated|written|assisted|driven)\s+(?:[\w-]+\s+){0,3}reports\b''',
+]
+unless = '''\baddress(?:ed|es)\b[^.]{0,40}\boutstanding\b'''
+example = [
+  "There are some outstanding security issues that the PMC is currently investigating.",
+  "The project has some security issues that haven't been resolved for a long time.",
+  "We are begging for tokens to fix a huge deluge of AI generated vulnerability reports.",
+]
+not = [
+  "There are no outstanding security issues.",
+  "CVE-2026-97395 was fixed in 1.8.0.",
+  "These releases addressed all outstanding vulnerability reports.",
+  "LLM-generated PRs: the August report had no conclusion.",
+]
+
+[[theme]]
+id = "trademark"
+label = "Trademark problem"
+looks_for = "A named trademark issue, concern or misuse. Words saying it is resolved cancel the match."
+patterns = [
+  '''\btrademarks?\s+(?:issues?|concerns?|violations?|infring\w+|misuse|problems?)\b''',
+  '''\b(?:misus\w+|infring\w+|violat\w+)\b[^.]{0,40}\btrademarks?\b''',
+]
+unless = '''\b(?:has|have|been|was|were|are|is)\s+(?:\w+\s+)?(?:re)?solved\b'''
+example = ["A trademark issue for FOP was identified related to a NuGet package name."]
+not = [
+  "There are no known open brand or trademark issues at this time.",
+  "There are some trademark issues and the community has resolved them.",
+]
+
+[[theme]]
+id = "future"
+label = "Future of the project"
+looks_for = "The Attic, ending the project, or moving it under another PMC."
+patterns = [
+  '''\battic\b''',
+  '''\b(?:retir\w+|terminat\w+|dissolv\w+|wind\w* down|shut\w* down)\b[^.]{0,20}\b(?:the|this|our)\s+(?:project|pmc)\b''',
+  '''\b(?:project|pmc)\b[^.]{0,30}\b(?:winding down|be (?:retired|terminated|dissolved))\b''',
+  '''\b(?:fold\w*|merg\w+|mov\w+)\b[^.]{0,40}\b(?:under|into)\s+the\s+(?:\w+\s+){1,2}pmc\b''',
+]
+example = [
+  "The project appears to be winding down and may need to discuss a transition to the Attic in 2026.",
+  "Discussion on folding Fluo under the Accumulo PMC.",
+]
+not = ["We retired the 2.x release line."]
+
+[[theme]]
+id = "late-report"
+label = "Trouble with Board reports"
+looks_for = "The PMC saying that a Board report was late or missed."
+patterns = [
+  '''\b(?:late|delays?|delayed|missed|missing|forgot\w*|skipped)\b[^.]{0,30}\b(?:board )report(?:s|ing)?\b''',
+  '''\b(?:apolog\w+|sorry)\b[^.]{0,60}\breport(?:s|ing)?\b''',
+]
+example = ["Delays in board reporting, due to a series of personal events."]
+not = ["Late in the quarter we shipped 2.0."]

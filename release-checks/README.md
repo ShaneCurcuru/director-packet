@@ -1,0 +1,93 @@
+# Release checks
+
+Three things about each project's releases: how its release votes ended, whether its current
+files have signatures and checksums, and how long it usually goes between releases. Public
+sources only.
+
+## Run it
+
+From the packet's top folder, with Python 3.11 or later and no packages:
+
+    python3 release-checks/release_checks.py --project samza   # one project
+    python3 release-checks/release_checks.py --group 1         # all that report in Jan, Apr, Jul, Oct
+    python3 release-checks/release_checks.py                   # every project
+
+It is slow, because Apache Trusted Releases (ATR) allows 500 requests an hour, so this sends
+one every 8.64 seconds:
+
+- The first run of a day reads ATR's list of releases, which takes about five minutes.
+- Then it reads the files of each component that has a new release or a known problem, or
+  that was last read 90 days ago. A first run for one group can take an hour or more.
+
+## Sources
+
+| What | Where |
+| --- | --- |
+| Release dates and files, and votes held in ATR | The [ATR API](https://releases.apache.org/docs/reference-api-cli#api-endpoints): `/api/projects/list`, `/api/releases/list`, `/api/catalog/project/<component>` |
+| All other release votes | Public list archives, <https://lists.apache.org/>. ATR has no record of votes held only by mail, or that never led to a release |
+| List of committees | comdev-metrics, <https://projects.apache.org/metrics/> |
+
+ATR has old releases too, so nothing else is needed for dates and files. Links go to the
+[release catalog](https://release-catalog.apache.org/), which shows the same data as pages;
+"the catalog" below means that data. This module does not need downloads.apache.org,
+archive.apache.org or dist.apache.org.
+
+## Output
+
+`cache/release-checks/<project>.json` has `schema`, `status`, `checked`, `covers` and three parts. Each part
+has its own `status`: `ok`, `degraded` (a download failed; older data was kept) or `missing`,
+with the reason in `detail`. Missing is never zero.
+
+**`votes.list`**, newest first: `subject`, `versions`, `candidate`, `list`, `started`, `ended`,
+`published`, `source`, `end_source`, `followed` (a later vote on the same component, or a
+published release) and `state`:
+
+| State | Meaning |
+| --- | --- |
+| `result` | A result was posted, ATR recorded one for this vote, or the vote was closed and no newer candidate followed. It does not always mean that the vote passed: open the mail |
+| `cancelled` | A mail says that the vote was cancelled or failed, and the version was not published without another vote |
+| `replaced` | No clear outcome, but a newer candidate for the same version followed |
+| `published` | No closing mail was recognised, but the version is in the catalog with a date from 7 days before the vote to 90 days after its start. Most of these votes did pass; the wording was unusual |
+| `open` | None of these, and it is 14 days old or less, or newer than the catalog |
+| `no-result` | None of these after 14 days |
+
+**`files`**: `releases` and `packages` counted, `unread` releases (without a file list, or not
+readable), and one entry for each release with packages that lack a signature
+(`no_signature`), a checksum (`no_checksum`), or a checksum newer than MD5 and SHA-1
+(`old_checksum`). Maven `.pom` files are not counted as packages.
+
+**`cadence`**: `usual_gap_days` (the median over five years; null with fewer than five
+releases), `longest_gap_days`, `releases`, `components` and `last`. Releases within a week of
+each other count as one.
+
+## How it reads votes
+
+- **Which votes.** The subject has a vote mark such as `[VOTE]`, and a version with the word
+  "release", a candidate number, or little else. Votes on proposals (KIP, FLIP and so on),
+  people or code moves are left out.
+- **How they ended.** By marks such as `[RESULT]` or `[CANCEL]`, matched by thread or by
+  component, version and candidate. If there is none, by a reply from the person who started
+  the vote that says that it passed, closed or was cancelled, or that gives a count of three
+  or more binding votes.
+- A vote is never counted as a release. Only the catalog says what was published.
+
+The subjects and phrases in `tests/` are real ones, so add new forms there first.
+
+## Limits
+
+- If one version had several candidates, a mail with a wrong number, or with none, can put a
+  result on the wrong candidate.
+- The archive gives the first 200 characters of each mail. The last few mails are read in
+  full only when a vote would otherwise be `no-result`. Votes are not counted, and a result
+  in unusual words can still be missed.
+- The catalog can miss a signature or checksum whose name differs in upper and lower case,
+  such as `.MD5`. It can also lag by some days.
+- Files are not downloaded and signatures are not verified. KEYS is not checked.
+
+## Cache
+
+`cache/release-checks/_cache/_atr.json` is ATR's list of releases, kept for one day. The other files in
+`cache/release-checks/_cache/` keep the subject, time, list, sender's name and ids of vote mail, never the
+text or an address, and what was found for each release.
+
+Tests: `python3 -m unittest discover release-checks/tests`

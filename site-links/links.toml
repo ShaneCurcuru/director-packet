@@ -1,0 +1,87 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# The website links this module looks for. Brand Management owns the policy:
+# https://www.apache.org/foundation/marks/pmcs#navigation
+#
+# id        the field in Whimsy's site-scan.json
+# required  true when the policy says "must"; false when projects are only asked
+# names     link texts the policy suggests, to notice a link that goes elsewhere
+# targets   addresses that count. {www} is apache.org or www.apache.org;
+#           {asf} is any apache.org host; {home} is the project's own host
+# expected  the address to show
+
+[[link]]
+id = "foundation"
+label = "ASF homepage"
+required = true
+names = []   # any text or logo will do
+targets = ['{www}/?(?:index\.html)?']
+expected = "https://www.apache.org/"
+
+[[link]]
+id = "license"
+label = "License"
+required = true
+names = ['(?:apache )?(?:software )?licen[sc]es?(?: \S+)?']
+targets = ['{www}/licenses/?(?:index\.html)?']
+expected = "https://www.apache.org/licenses/"
+
+[[link]]
+id = "sponsorship"
+label = "Sponsorship or Donate"
+required = true
+names = ['sponsorship', 'donate', 'sponsor apache', 'sponsoring apache']
+targets = ['{www}/foundation/sponsorship(?:\.html)?/?']
+expected = "https://www.apache.org/foundation/sponsorship.html"
+
+[[link]]
+id = "thanks"
+label = "Sponsors or Thanks"
+required = true
+names = ['sponsors', 'thanks!?', 'thanks to our sponsors']
+targets = ['{www}/foundation/(?:thanks|sponsors)(?:\.html)?/?']
+expected = "https://www.apache.org/foundation/thanks.html"
+
+[[link]]
+id = "security"
+label = "Security"
+required = true
+names = ['security', 'security reports?', 'report a vulnerability']
+# The policy allows a page of the project's own. Whether that page explains
+# how to report a vulnerability is not checked. The last two domains are the
+# exceptions that the policy itself approves.
+targets = ['{asf}/.*security.*', '{home}/.*security.*', '(?:www\.)?(?:groovy-lang|openoffice)\.org/.*security.*']
+expected = "https://www.apache.org/security/"
+
+[[link]]
+id = "privacy"
+label = "Privacy"
+required = true
+names = ['privacy', 'privacy (?:policy|notice|statement)']
+# The second address is the older one, which now redirects to the first.
+targets = ['privacy\.apache\.org/policies/privacy-policy-public(?:\.html)?', '{www}/foundation/policies/privacy(?:\.html)?']
+expected = "https://privacy.apache.org/policies/privacy-policy-public.html"
+
+[[link]]
+id = "events"
+label = "Current ASF event"
+required = false
+policy = "https://www.apache.org/events/README.txt"
+names = []
+targets = ['{www}/events/current-event.*', 'events\.apache\.org(?:/.*)?', '(?:www\.)?apachecon\.com/event-images.*']
+expected = "https://events.apache.org/"

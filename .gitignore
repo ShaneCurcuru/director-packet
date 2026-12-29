@@ -1,0 +1,5 @@
+__pycache__/
+/cache/
+settings/my-settings.json
+/_transfer/
+/*.tar.gz

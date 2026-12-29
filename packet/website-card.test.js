@@ -1,0 +1,48 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import { all, textOf } from "./fake-page.js";
+import { websiteCard } from "./cards.js";
+
+const row = (label, state, href = null, required = true) => ({ id: label, label, required, state, href, expected: "https://www.apache.org/x" });
+const evidence = (links, status = "ok", detail = null) => ({ website: { status, doc: { status, detail, checked: "2026-12-26", source: "https://whimsy.example/foo", site: "https://foo.apache.org/", policy: "https://policy.example/", links } } });
+
+test("the card shows the date of the scan and one row for each link", () => {
+  const card = websiteCard(evidence([row("License", "found", "https://www.apache.org/licenses/"), row("Privacy", "not_found"), row("Security", "other", "https://x.org/s"), row("Thanks", "unknown")]));
+  const text = textOf(card);
+  assert.match(text, /2026-12-26/);
+  assert.equal(all(card, "tr").length, 5);
+  for (const words of [/Found/, /Not found/, /Goes elsewhere/, /Could not be checked/]) assert.match(text, words);
+});
+
+test("required and recommended links are told apart", () => {
+  assert.match(textOf(websiteCard(evidence([row("Events", "not_found", null, false)]))), /Recommended/);
+});
+
+test("a site that was not scanned says so and claims no missing link", () => {
+  const text = textOf(websiteCard({ website: { status: "missing", detail: "Whimsy could not read the site" } }));
+  assert.match(text, /Not available: Whimsy could not read the site/);
+  assert.doesNotMatch(text, /Not found/);
+});
+
+test("the reason is shown when some links could not be checked", () => {
+  assert.match(textOf(websiteCard(evidence([row("License", "unknown")], "degraded", "A script builds this homepage."))), /A script builds this homepage\./);
+});

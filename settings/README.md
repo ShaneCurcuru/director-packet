@@ -1,0 +1,55 @@
+# Your settings
+
+Your own limits, and where collected data is kept, go in `my-settings.json`.
+
+## Limits
+
+The checks use limits, such as "the same chair for five years or more". To ask
+about the chair only after eight years:
+
+1. Copy `example-settings.json` to `my-settings.json`, in this folder.
+2. Change the number, or add others:
+
+       {
+         "limits": {
+           "yearsSameChair": 8,
+           "yearsWithoutPmc": 4
+         }
+       }
+
+3. Reload the page. Nothing needs to be restarted or collected again.
+
+The "Scanning questions" page lists every limit: its name, what it means, its default, the
+values it can take, and the value in use.
+
+## Where collected data is kept
+
+It goes in `cache/` in the packet's top folder, unless you name another folder:
+
+    {
+      "cacheDir": "~/asf-cache",
+      "limits": { "yearsSameChair": 8 }
+    }
+
+- `~` is your home folder. A path such as `../asf-cache` starts from the packet's top folder.
+- Collectors and `packet/serve.py` read this when they start. `--cache-dir` on the command line wins.
+- Nothing is moved for you. Move the old folder, or the collectors start from nothing.
+- If the file cannot be read, they stop and say so, and do not write data somewhere else.
+
+## Good to know
+
+- `my-settings.json` is yours, and is not part of the packet. Copying a new version over this
+  folder leaves it alone. If you replace the whole folder instead, copy the file across.
+- List only what you want to change. The rest follows the packet's defaults, also when a
+  later version changes them.
+- If a name or a number cannot be used, the default applies and the pages say so.
+- Two numbers cannot be set, because they come from ASF policy: three active PMC members,
+  and the date from which an MD5 or SHA-1 checksum alone is not enough.
+
+## For developers
+
+`settings.js` checks the limits; `access/cache_folder.py` reads `cacheDir`. `settings.js` knows nothing about the questions: it is given the list of
+limits. To add a limit, see [questions/README.md](../questions/README.md). A new kind of
+setting gets its own key next to `limits`.
+
+Tests: `node --test settings/*.test.js`
