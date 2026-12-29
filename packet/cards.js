@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 /** The sections of a project page that come from comparing reports, list mail and the checks. */
-import { fullMonths } from "../questions/questions.js";
+import { fullMonths, holds } from "../questions/questions.js";
 import { happened, HOW, said } from "./changes.js";
 import { evidenceDate, howNote, statusLabel } from "./evidence/evidence.js";
 import { card, el, monthName, siteName, sourceLink, sourceLinks } from "./view.js";
@@ -71,7 +71,7 @@ export function mailCard(e, today) {
   const tools = {};
   for (const m of now) for (const [k, n] of Object.entries(doc.by_month[m]?.tools ?? {})) tools[k] = (tools[k] ?? 0) + n;
   const kinds = Object.entries(tools).sort((a, b) => b[1] - a[1]);
-  const row = (name, k) => el("tr", {}, el("th", { scope: "row" }, name), el("td", {}, count(add(before, k))), el("td", {}, count(add(now, k))));
+  const row = (name, k) => el("tr", {}, el("th", { scope: "row" }, name), ...[before, now].map((months) => el("td", {}, holds(doc.checked, months) ? count(add(months, k)) : "Not collected")));
   const span = (months) => `${monthName(months[0]).split(" ")[0]} to ${monthName(months.at(-1))}`;
   const last = doc.last_person;
   const quiet = last && Math.max(0, Math.round((Date.parse(today) - Date.parse(last.date)) / 864e5));
@@ -79,7 +79,8 @@ export function mailCard(e, today) {
   return card(title,
     table("Messages by people and by tools", ["Messages", span(before), span(now)],
       [row("Total", "total"), row("By people", "people"), row("By tools", "automated")]),
-    kinds.length ? el("p", { class: "small" }, `By tools, ${span(now)}: ${kinds.map(([k, n]) => `${TOOLS[k] ?? k} ${count(n)}`).join(", ")}.`) : null,
+    holds(doc.checked, now) ? null : el("p", { class: "note small" }, `List mail was collected on ${doc.checked}, so newer mail is missing here. Run list-activity again.`),
+    kinds.length && holds(doc.checked, now) ? el("p", { class: "small" }, `By tools, ${span(now)}: ${kinds.map(([k, n]) => `${TOOLS[k] ?? k} ${count(n)}`).join(", ")}.`) : null,
     el("p", {}, last ? ["Last message by a person: ", sourceLink(last.date, last.source), `, on ${last.list}@. `, quiet === 0 ? "That is today." : `That is ${counted(quiet, "day")} ago.`] : "No message by a person in the past 12 months."),
     seen ? el("p", {}, `${seen.wrote.length} of ${counted(seen.roster, "PMC member")} wrote to a public list from ${seen.from} to ${seen.to}`
       + `${seen.wrote.length ? `: ${names(seen.wrote, 12)}` : ""}.`

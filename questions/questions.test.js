@@ -114,7 +114,7 @@ test("a committee without dev@ is judged by its other discussion lists", () => {
 const label = (e, id) => ask(e).evidence.find((r) => r.id === id)?.status;
 const activity = (over = {}) => ({ status: "ok", asOf: "2026-12-25", doc: {
   source: "https://l/", threads: [], last_person: { date: "2026-11-02", source: "https://l/t" },
-  by_month: { "2026-11": { people: 9, automated: 90 } },
+  checked: today, by_month: { "2026-11": { people: 9, automated: 90 } },
   pmc_seen: { from: "2026-06", to: "2026-12", roster: 12, wrote: ["A", "B", "C"], tools_only: [] }, ...over } });
 
 test("every rule that applies has one label, and missing data is always unknown", () => {
@@ -310,4 +310,25 @@ test("a website that could not be read is unknown, and a missing recommended lin
   assert.equal(websiteRow(website(websiteLink("license", "found"), websiteLink("privacy", "unknown"))).status, "unknown");
   assert.equal(websiteRow(healthy({ website: { status: "missing", detail: "not in the scan" } })).status, "unknown");
   assert.equal(websiteRow(website(websiteLink("license", "found"), websiteLink("events", "not_found", { required: false }))).status, "met");
+});
+
+// --- Data that was collected too long ago ---
+
+const mail = (checked) => ({ status: "ok", doc: { checked, source: "https://x/l", last_person: { date: "2026-11-30", source: "https://x/m" },
+  threads: [], pmc_seen: null, by_month: { "2026-09": { people: 9, automated: 1 }, "2026-10": { people: 9, automated: 1 }, "2026-11": { people: 9, automated: 1 } } } });
+const labelOn = (id, day, more) => ask(healthy({ today: day, ...more })).evidence.find((r) => r.id === id).status;
+
+test("months that were not collected are unknown, not quiet", () => {
+  assert.equal(labelOn("quiet-dev-list", "2026-12-24", { activity: mail("2026-12-01") }), "met");
+  assert.equal(labelOn("quiet-dev-list", "2026-12-24", { activity: mail("2026-11-30") }), "unknown");
+  assert.equal(labelOn("quiet-dev-list", "2027-04-10", { activity: mail("2026-12-26") }), "unknown");
+  assert.equal(labelOn("quiet-dev-list", "2027-04-10", { activity: mail("2027-04-01") }), "not-met");
+});
+
+test("a release gap counts as long only if it was long when the dates were collected", () => {
+  const checks = (checked) => ({ releaseChecks: { status: "ok", doc: { votes: { status: "missing" }, files: { status: "missing" },
+    cadence: { status: "ok", checked, last: "2026-12-20", usual_gap_days: 30, longest_gap_days: 50, releases: 40, source: "https://x/r" } } } });
+  assert.equal(labelOn("release-gap", "2026-12-29", checks("2026-12-26")), "met");
+  assert.equal(labelOn("release-gap", "2027-07-01", checks("2026-12-26")), "unknown");
+  assert.equal(labelOn("release-gap", "2027-07-01", checks("2027-07-01")), "not-met");
 });

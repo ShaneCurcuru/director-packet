@@ -17,7 +17,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { all, textOf } from "./fake-page.js";
-import { websiteCard } from "./cards.js";
+import { mailCard, websiteCard } from "./cards.js";
 import { link, part, siteName, sourceLinks } from "./view.js";
 
 const row = (label, state, href = null, required = true) => ({ id: label, label, required, state, href, expected: "https://www.apache.org/x" });
@@ -65,4 +65,11 @@ test("a part that fails says so in its own place", (t) => {
   const text = textOf(part("Mail", () => { throw new Error("no such thing"); }));
   assert.match(text, /Mail.*could not be shown \(no such thing\)/);
   assert.equal(part("Mail", () => "fine"), "fine");
+});
+
+test("mail that was not collected is not shown as zero", () => {
+  const doc = { checked: "2026-12-26", by_month: { "2026-11": { total: 7, people: 7, automated: 0, tools: {} } }, last_person: null, pmc_seen: null, lists: [] };
+  const show = (today) => textOf(mailCard({ activity: { status: "ok", doc } }, today));
+  assert.doesNotMatch(show("2026-12-29"), /Not collected/);
+  assert.match(show("2027-04-10"), /Not collected.*collected on 2026-12-26/);
 });

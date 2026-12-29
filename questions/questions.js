@@ -94,6 +94,9 @@ export const fullMonths = (today, n = 3, skip = 0) =>
 
 export const sumMonths = (byMonth, months) => months.reduce((a, m) => a + (byMonth?.[m] ?? 0), 0);
 
+/** Whether data collected on `collected` holds all of these months. A month that was not over yet is not whole. */
+export const holds = (collected, months) => Boolean(collected) && collected.slice(0, 7) > months.at(-1);
+
 const daysAgo = (today, months) => `${monthsBefore(today, months)}-${today.slice(8, 10)}`;
 const filed = (e) => e.reports.doc.meetings.filter((m) => m.kind === "report");
 const list = (e, ...names) => e.lists.lists.filter((l) => names.includes(l.list_name));
@@ -503,7 +506,7 @@ export const RULES = [
     expects: "The time since the last release is not unusual for this project",
     asks: ["Is another release planned, or is the project finished for now?"],
     about: "Some projects release every month and others every few years, and both can be fine. A gap says something only when it is long for that project.",
-    how: (t) => `Takes the release dates of the past five years from the release catalog, through the API of Apache Trusted Releases, for all components together, and counts releases within a week of each other as one. The usual gap is the median. The question is raised when the time since the last release is more than ${t.gapTimes} times the usual gap, and at least ${t.gapMinDays} days. With fewer than five releases there is no usual gap. After ${plural(t.yearsWithoutRelease, "year")} without a release, the question about being able to release takes over. Votes are never counted as releases.`,
+    how: (t) => `Takes the release dates of the past five years from the release catalog, through the API of Apache Trusted Releases, for all components together, and counts releases within a week of each other as one. The usual gap is the median. The question is raised when the time since the last release is more than ${t.gapTimes} times the usual gap, and at least ${t.gapMinDays} days. With fewer than five releases there is no usual gap. If the gap became long only after the dates were collected, the answer is unknown. After ${plural(t.yearsWithoutRelease, "year")} without a release, the question about being able to release takes over. Votes are never counted as releases.`,
     check(e, t) {
       const { cadence: c } = e.releaseChecks.doc;
       if (c.status === "missing") return { unknown: `Release dates are not available: ${c.detail}.` };
@@ -511,7 +514,10 @@ export const RULES = [
       if (!c.last || c.usual_gap_days === null) return { unknown: "There were too few releases in the past five years to say what is usual." };
       const since = days(c.last, e.today);
       const because = `The last release was ${plural(since, "day")} ago, on ${c.last}. The usual gap is ${plural(c.usual_gap_days, "day")}, over ${c.releases} releases in five years, and the longest was ${plural(c.longest_gap_days, "day")}.`;
-      if (since < t.gapMinDays || since <= t.gapTimes * c.usual_gap_days) return { met: because, sources: [c.source] };
+      const long = (n) => n >= t.gapMinDays && n > t.gapTimes * c.usual_gap_days;
+      if (!long(since)) return { met: because, sources: [c.source] };
+      // A release may have come out since the dates were collected.
+      if (c.checked && !long(days(c.last, c.checked))) return { unknown: `The release dates are from ${c.checked}, too old to judge the time since then. Run release-checks again.` };
       return { question: "Is another release planned, or is the project finished for now?", because, sources: [c.source] };
     },
   },
@@ -520,13 +526,14 @@ export const RULES = [
     expects: "People are talking on the development list",
     asks: ["Where does the project make its decisions now?"],
     about: "Decisions belong on the development list, where everyone can follow them. If it is quiet, they may be made somewhere else, or not at all.",
-    how: (t) => `Counts messages written by people on the public discussion lists in the last three full months. ${t.quietDevMessages} or fewer raise the question. If list mail was not collected for the project, it uses the metrics for dev@ instead, or for the other discussion lists if there is no dev@. Those count automated mail too.`,
+    how: (t) => `Counts messages written by people on the public discussion lists in the last three full months. ${t.quietDevMessages} or fewer raise the question. If the mail was collected before those months were over, the answer is unknown. If list mail was not collected for the project, it uses the metrics for dev@ instead, or for the other discussion lists if there is no dev@. Those count automated mail too.`,
     check(e, t) {
       const months = fullMonths(e.today);
       const period = `from ${months[0]} to ${months.at(-1)}`;
       const question = "Where does the project make its decisions now?";
       if (usable(e.activity)) {
-        const { by_month: by, last_person: last, source } = e.activity.doc;
+        const { by_month: by, last_person: last, source, checked } = e.activity.doc;
+        if (!holds(checked, months)) return { unknown: `List mail was collected on ${checked}, before ${months.at(-1)} was over. Run list-activity again.` };
         const sum = (k) => months.reduce((a, m) => a + (by[m]?.[k] ?? 0), 0);
         const people = sum("people"), automated = sum("automated");
         const because = `The public discussion lists had ${plural(people, "message")} written by people ${period}, and ${automated} sent by tools. `
