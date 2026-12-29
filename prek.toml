@@ -1,0 +1,144 @@
+# Copyright 2026 Shane Curcuru
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Checks that git runs on each commit and push, after `uv run prek install`.
+# From apache/tooling-asf-example, without its release checks.
+default_install_hook_types = ["pre-commit", "commit-msg", "pre-push"]
+default_stages = ["pre-commit"]
+
+[[repos]]
+repo = "builtin"
+
+[[repos.hooks]]
+id = "check-added-large-files"
+
+[[repos.hooks]]
+id = "check-case-conflict"
+
+[[repos.hooks]]
+id = "check-executables-have-shebangs"
+
+[[repos.hooks]]
+id = "check-illegal-windows-names"
+
+[[repos.hooks]]
+id = "check-merge-conflict"
+args = ["--assume-in-merge"]
+
+[[repos.hooks]]
+id = "check-shebang-scripts-are-executable"
+
+[[repos.hooks]]
+id = "check-toml"
+
+[[repos.hooks]]
+id = "check-vcs-permalinks"
+exclude = '^packet/code\.test\.js$' # made-up addresses
+
+[[repos.hooks]]
+id = "check-yaml"
+
+[[repos.hooks]]
+id = "detect-private-key"
+
+[[repos.hooks]]
+id = "end-of-file-fixer"
+exclude = '\.diff$'
+
+[[repos.hooks]]
+id = "fix-byte-order-marker"
+
+[[repos.hooks]]
+id = "mixed-line-ending"
+
+[[repos.hooks]]
+id = "require-pattern"
+name = "license header"
+args = ["Licensed under the Apache License, Version 2.0"]
+files = '\.(py|js|css|html|md|toml|ya?ml)$'
+
+[[repos.hooks]]
+id = "trailing-whitespace"
+exclude = '\.diff$' # an empty context line in a patch is a space
+
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "ruff-check"
+name = "ruff check"
+language = "system"
+entry = "uv run --locked ruff check"
+types = ["python"]
+
+[[repos.hooks]]
+id = "ruff-format"
+name = "ruff format"
+language = "system"
+entry = "uv run --locked ruff format --check"
+types = ["python"]
+
+[[repos.hooks]]
+id = "pyright"
+name = "pyright"
+language = "system"
+entry = "uv run --locked pyright"
+types = ["python"]
+pass_filenames = false
+stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "zizmor"
+name = "zizmor"
+language = "system"
+entry = "uv run --locked zizmor --min-severity low --offline .github"
+files = '^\.github/'
+pass_filenames = false
+stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "pytest"
+name = "pytest"
+language = "system"
+entry = "uv run --locked pytest -q"
+always_run = true
+pass_filenames = false
+stages = ["pre-push"]
+
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+# Our own checks start here.
+id = "no-private-files"
+name = "no collected data or personal settings"
+language = "fail"
+entry = "cache/ and settings/my-settings.json are never committed"
+files = '^(cache/|settings/my-settings\.json$)'
+
+[[repos.hooks]]
+id = "no-ai-coauthor"
+name = "AI tools go in Generated-by, not Co-authored-by"
+language = "pygrep"
+entry = '(?i)^co-authored-by:.*(claude|anthropic|copilot|openai)'
+stages = ["commit-msg"]
+
+[[repos.hooks]]
+id = "page-tests"
+name = "page tests"
+language = "system"
+entry = "sh -c 'node --test design/*.test.js questions/*.test.js settings/*.test.js packet/*.test.js'"
+pass_filenames = false
+always_run = true
+stages = ["pre-push"]
