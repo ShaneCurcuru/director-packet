@@ -7,3 +7,6 @@ settings/my-settings.json
 .pytest_cache/
 .ruff_cache/
 .DS_Store
+
+# Notes on pull requests to other projects, which link to a private place.
+upstream/draft-prs/

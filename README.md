@@ -1,3 +1,19 @@
+<!--
+Copyright 2026 Shane Curcuru
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+
 # Director packet
 
 Web pages that help ASF Directors prepare for a Board meeting. For each project due
@@ -157,5 +173,8 @@ The tests need no network. Those for the pages need Node.js (tried with version 
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE). The heading font, Roboto 2.0, has the same
-license; see [packet/fonts/](packet/fonts/README.md).
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The ASF does not own this work
+now. It is kept so that it could become ASF code later: only material under the Apache License, or
+under licenses that the ASF puts in [Category A](https://www.apache.org/legal/resolved.html#category-a),
+may go in. The heading font, Roboto 2.0, has the Apache License too; see
+[packet/fonts/](packet/fonts/README.md).
