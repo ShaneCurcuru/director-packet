@@ -17,7 +17,7 @@
 import { fullMonths } from "../questions/questions.js";
 import { happened, HOW, said } from "./changes.js";
 import { evidenceDate, howNote, statusLabel } from "./evidence/evidence.js";
-import { card, el, monthName, sourceLink, sourceLinks } from "./view.js";
+import { card, el, monthName, siteName, sourceLink, sourceLinks } from "./view.js";
 
 const count = (n) => n.toLocaleString("en");
 const counted = (n, one, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
@@ -111,7 +111,7 @@ export function websiteCard(e) {
     table("Links on the project website", ["Link", "ASF policy", "On the homepage"], doc.links.map((x) => el("tr", {},
       el("th", { scope: "row" }, x.label),
       el("td", {}, x.required ? "Required" : "Recommended"),
-      el("td", {}, LINK_STATES[x.state] ?? x.state, x.state === "other" ? [": ", sourceLink(new URL(x.href).hostname, x.href)] : null)))),
+      el("td", {}, LINK_STATES[x.state] ?? x.state, x.state === "other" ? [": ", sourceLink(siteName(x.href), x.href)] : null)))),
     el("p", { class: "small soft" }, `From the Whimsy scan of ${doc.checked}. Only the homepage is read.`, doc.detail ? ` ${doc.detail}` : ""),
     sourceLinks([doc.site, doc.source, doc.policy]));
 }

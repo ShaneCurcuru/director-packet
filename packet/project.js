@@ -23,7 +23,7 @@ import { questionsHeading, reportsCard, seeReport } from "./sections.js";
 import { settingsNotes } from "./settings-card.js";
 import { loadCommittees, loadEvidence, loadSettings } from "./sources.js";
 import { releaseCard } from "./release-card.js";
-import { card, el, fill, localToday, sourceLinks } from "./view.js";
+import { card, el, fill, localToday, part, sourceLinks } from "./view.js";
 
 const main = document.getElementById("main");
 const today = localToday();
@@ -135,18 +135,18 @@ function render(committee, sources, e, settings) {
     // Short topics, in two columns.
     el("div", { class: "columns" },
       asked.questions.filter((q) => !long(q)).map(questionCard),
-      changesCard(e),
-      peopleCard(e.people, today),
-      mailCard(e, today),
-      releaseCard(e, today),
-      websiteCard(e),
+      part("What changed since the last report", () => changesCard(e)),
+      part("Chair and roster changes", () => peopleCard(e.people, today)),
+      part("People and mail on the public lists", () => mailCard(e, today)),
+      part("Release votes and files", () => releaseCard(e, today)),
+      part("Links on the project website", () => websiteCard(e)),
       good.length ? card("New in the past 12 months", el("ul", {}, good.map((g) => el("li", {}, g)))) : null),
 
     // Anything long, at full width.
     asked.questions.filter(long).map(questionCard),
     card("What the PMC reported, next to the public data", factsTable(facts, last)),
-    checksCard(asked.evidence),
-    reportsCard(e),
+    part("All checks", () => checksCard(asked.evidence)),
+    part("Reports to the Board", () => reportsCard(e)),
     card("What this page leaves out",
       el("p", {}, "Needs private data: the report for the coming meeting, Director comments, PMC and Director notes, and private lists. Use the Board agenda tool for those.")));
 }
@@ -165,5 +165,10 @@ if (!/^[a-z0-9-]+$/.test(id)) {
   const committee = await loadCommittees().then((all) => all.find((c) => c.id === id), () => null)
     ?? { id, name: id };
   fill(main, projectHeader(committee, sources), wait);
-  render(committee, sources, ...await Promise.all([evidence, loadSettings()]));
+  try {
+    render(committee, sources, ...await Promise.all([evidence, loadSettings()]));
+  } catch (e) {
+    console.error(e);
+    fill(main, projectHeader(committee, sources), el("p", { class: "note" }, `This page could not be built (${e.message}).`));
+  }
 }

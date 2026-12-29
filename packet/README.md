@@ -35,6 +35,7 @@ The web pages, with no build step and no packages. Start them with `python3 pack
 - `asf_access.py` and `cache_folder.py` are copies. Change the ones in `../access/`.
 - `sources.js` loads all data, and knows where it lives. Each source loads on its own, so
   one failure leaves the rest of the page working.
+  In the same way, `part()` in `view.js` keeps one card that fails from taking the page with it.
 - `due.js` works out who is expected, from the reporting cycle in the public committee
   list. New projects report monthly for three months. A project with no report at the
   latest published meeting is added, though it may have reported since.

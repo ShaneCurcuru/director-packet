@@ -33,13 +33,26 @@ export function fill(node, ...children) {
   return node;
 }
 
-/** A link, if the address is https. Otherwise the plain text. */
+/** A link, if the address is https and well formed. Otherwise the plain text. */
 export const link = (text, href) =>
-  /^https:\/\//.test(href ?? "") ? el("a", { href }, text) : document.createTextNode(text);
+  /^https:\/\//.test(href ?? "") && URL.canParse(href) ? el("a", { href }, text) : document.createTextNode(text);
 
 /** A titled box. In `div.columns` for short topics, or below it at full width for long ones. */
 export const card = (title, ...children) =>
   el("section", { class: "card" }, title ? el("h2", {}, title) : null, ...children);
+
+/** A part of a page. If it cannot be built, it says so in its own place, and the other parts still show. */
+export function part(title, build) {
+  try {
+    return build();
+  } catch (e) {
+    console.error(e);
+    return card(title, el("p", { class: "note" }, `This part could not be shown (${e.message}).`));
+  }
+}
+
+/** The site of an address, or the address itself when it is not well formed. */
+export const siteName = (address) => (URL.canParse(address) ? new URL(address).hostname : address);
 
 /** A link to the public source of a fact. The style marks it, so do not write "Source:" as well. */
 export const sourceLink = (text, href) => {
@@ -52,7 +65,7 @@ export const sourceLink = (text, href) => {
 export function sourceLinks(urls) {
   const name = (u) => {
     const d = u.match(/board_minutes_(\d{4})_(\d\d)_(\d\d)/);
-    return d ? `Minutes ${d[1]}-${d[2]}-${d[3]}` : new URL(u).hostname;
+    return d ? `Minutes ${d[1]}-${d[2]}-${d[3]}` : siteName(u);
   };
   return el("ul", { class: "sources", ariaLabel: "Sources" }, urls.map((u) => el("li", {}, sourceLink(name(u), u))));
 }
