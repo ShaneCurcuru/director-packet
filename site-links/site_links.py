@@ -452,7 +452,9 @@ def main(argv=None) -> int:
         USER_AGENT, respect_disallow=args.respect_disallow
     )  # reads robots.txt first, and waits between requests
     fetch = fetcher(access)
-    names = {c["id"]: c.get("name", c["id"]) for c in access.json(COMMITTEES)}
+    names = {
+        c["id"]: c.get("name", c["id"]) for c in json.loads(access.open(COMMITTEES).body.decode("utf-8", "replace"))
+    }
     unknown = [p for p in args.project or [] if p not in names]
     if unknown:
         print(f"not in the committee list: {', '.join(unknown)}", file=sys.stderr)

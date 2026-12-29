@@ -289,6 +289,7 @@ class Runs(unittest.TestCase):
     def setUp(self):
         self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.pmc, self.page, self.broken = ["bo", "kim", "ann", "zed"], PAGE, set()
+        self.etag = "v1"
 
     def fetch(self, url, etag=None):
         if url in self.broken:
@@ -299,7 +300,7 @@ class Runs(unittest.TestCase):
             return 200, json.dumps({"projects": {"foo": {"members": self.pmc}}}), None
         if url == R.LDAP_PEOPLE:
             return 200, json.dumps({"people": {"bo": {"name": "Bo Ek"}}}), None
-        return (304, "", etag) if etag else (200, self.page, "v1")
+        return (304, "", etag) if etag == self.etag else (200, self.page, self.etag)
 
     def go(self, day=TODAY):
         rosters, names, problems = R.fetch_rosters(self.fetch, day)
@@ -325,6 +326,25 @@ class Runs(unittest.TestCase):
             [(e["kind"], e["date"], e["after"]) for e in doc["departures"]["found"]],
             [("pmc-left", "2026-12-20", "2026-12-01"), ("committer-left", "2026-12-20", "2026-12-01")],
         )
+
+    def test_new_minutes_do_not_touch_the_log(self):
+        self.go(date(2026, 12, 1))
+        self.pmc = ["bo", "kim", "ann"]
+        self.go(date(2026, 12, 20))
+        self.page, self.etag = PAGE.replace("9 committers", "8 committers"), "v2"
+        doc = self.go()
+        self.assertEqual(doc["departures"]["watching_since"], "2026-12-01")
+        self.assertEqual([e["date"] for e in doc["departures"]["found"]], ["2026-12-20", "2026-12-20"])
+        cache = json.loads((self.dir / "_cache/foo.json").read_text(encoding="utf-8"))
+        self.assertEqual((cache["etag"], cache["minutes"]["reports"][0]["size"]["committers"]), ("v2", 8))
+
+    def test_minutes_that_lost_their_reports_are_not_believed(self):
+        self.go(date(2026, 12, 1))
+        path = self.dir / "_cache/foo.json"
+        before = json.loads(path.read_text(encoding="utf-8"))["minutes"]
+        self.page, self.etag = PAGE.split('<h3 id="2026')[0], "v2"
+        self.assertEqual(self.go()["status"], "degraded")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["minutes"], before)
 
     def test_no_roster_is_degraded_and_departures_are_unknown(self):
         self.broken = {R.COMMITTEE_INFO}

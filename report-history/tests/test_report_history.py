@@ -260,6 +260,10 @@ class Cache(unittest.TestCase):
         self.assertIsNone(self.run_with(OSError("down")))
         self.assertFalse((self.dir / "foo.json").exists())
 
+    def test_unchanged_without_a_copy_is_a_failure(self):
+        self.assertIsNone(self.run_with((304, "", None)))
+        self.assertFalse((self.dir / "_cache/foo.json").exists())
+
     def test_published_meetings_stay_and_corrections_are_marked(self):
         self.run_with((200, page(("2026-09-16", report()), ("2026-06-17", report())), "a"))
         doc = self.run_with((200, page(("2026-09-16", report(state="Ongoing"))), "b"))

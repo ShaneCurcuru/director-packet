@@ -590,6 +590,8 @@ def update_project(pid: str, entry: dict, data_dir: Path, fetch, today: date) ->
     status = "ok"
     try:
         code, page, etag = fetch(url, cache.get("etag") if usable else None)
+        if code == 304 and not usable:
+            raise ValueError("the server says that nothing changed, but there is no copy")
         if code != 304:
             fresh = parse_project(page)
             if usable and cache["meetings"] and not fresh["meetings"]:
