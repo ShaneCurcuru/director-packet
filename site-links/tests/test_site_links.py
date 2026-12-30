@@ -263,6 +263,20 @@ class Run(unittest.TestCase):
         d = self.go()["bare"]
         self.assertEqual((d["status"], states(d["links"])["license"]), ("degraded", "unknown"))
 
+    def test_a_run_that_stops_halfway_keeps_the_homepages_it_read(self):
+        self.names["odd"], self.scan["odd"] = "Odd", site(uri="https://odd.apache.org/", license=None)
+        fetch = self.fetch
+
+        def stops(url, etag=None):
+            if "odd" in url:
+                raise KeyboardInterrupt
+            return fetch(url, etag)
+
+        self.fetch = stops
+        with self.assertRaises(KeyboardInterrupt):
+            self.go()
+        self.assertEqual(list(json.loads((self.dir / "_cache/pages.json").read_text())), ["bare"])
+
     def test_a_small_page_with_every_required_link_is_ok(self):
         self.scan["bare"] = site(uri="https://bare.apache.org/", events=None)
         fetch = self.fetch

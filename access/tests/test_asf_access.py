@@ -13,6 +13,7 @@
 # limitations under the License.
 import io
 import re
+import socket
 import sys
 import tempfile
 import threading
@@ -20,10 +21,12 @@ import time
 import tomllib
 import unittest
 import urllib.error
+import urllib.request
 from datetime import UTC, datetime
 from email.message import Message
 from itertools import pairwise
 from pathlib import Path
+from unittest import mock
 
 ACCESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ACCESS))
@@ -349,6 +352,39 @@ class Copies(unittest.TestCase):
                 # GitHub's API, with its own sign-in, is the only other way out.
                 self.assertTrue(all("GRAPHQL" in call for call in opened), f"{path}: {opened}")
                 self.assertNotRegex(text, r"https?://(?:dist|downloads|archive)\.apache\.org", path)
+
+
+class RealRequests(unittest.TestCase):
+    """_send() against a server on this computer."""
+
+    def ask(self, answer: bytes):
+        with socket.create_server(("127.0.0.1", 0)) as server:
+
+            def serve():
+                with server.accept()[0] as peer:
+                    peer.recv(65536)
+                    peer.sendall(answer)
+
+            thread = threading.Thread(target=serve, daemon=True)
+            thread.start()
+            direct = urllib.request.build_opener(urllib.request.ProxyHandler({}), A._NoRedirect)
+            try:
+                with mock.patch.object(A, "_opener", direct):
+                    return A._send(f"http://127.0.0.1:{server.getsockname()[1]}/a.json", {}, 10)
+            finally:
+                thread.join(10)
+
+    def test_a_whole_answer(self):
+        self.assertEqual(self.ask(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\n{}").body, b"{}")
+
+    def test_a_broken_answer_is_an_ordinary_failure(self):
+        for answer in (
+            b"HTTP/1.0 200 OK\r\nContent-Length: 100\r\n\r\n{",
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\n{",
+            b"not a web server\r\n",
+        ):
+            with self.subTest(answer=answer), self.assertRaisesRegex(OSError, "cut off or broken"):
+                self.ask(answer)
 
 
 if __name__ == "__main__":

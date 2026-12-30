@@ -434,10 +434,12 @@ def update(names: dict, data_dir: Path, fetch, today: date, render=None) -> dict
     pages_path = data_dir / "_cache" / "pages.json"
     pages = read_json(pages_path) or {}
     docs = {}
-    for pid, name in names.items():
-        docs[pid] = build(pid, name, scan, problem, pages, fetch, render, today)
-        write_json(data_dir / f"{pid}.json", docs[pid])
-    write_json(pages_path, pages)
+    try:
+        for pid, name in names.items():
+            docs[pid] = build(pid, name, scan, problem, pages, fetch, render, today)
+            write_json(data_dir / f"{pid}.json", docs[pid])
+    finally:  # also when the run is stopped
+        write_json(pages_path, pages)
     return docs
 
 
