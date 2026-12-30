@@ -45,6 +45,10 @@ none = [
   '''^\W*(?:not )?(?:at this time|at the moment|currently|ongoing)\W*$''',
   '''^\W*nothing\b''',
   '''^\W*issues? for the board:?\s*(?:none|no)\b''',
+  # Only when this is all it says: "No Board action is requested. Security work is late" stays raised.
+  '''^\W*(?:there is\s+)?no\s+(?:(?:further|additional|specific|special|particular|immediate|other|outside|board)\s+){0,2}(?:help|assistance|support|actions?|attention|input|intervention)(?:\s+(?:from|by|of)\s+the\s+board)?(?:\s+(?:is|are))?(?:\s+currently)?\s+(?:needed|required|requested|necessary)(?:\s+(?:from|by|of)\s+the\s+board)?(?:\s+(?:at (?:this|the) (?:time|moment|point)|currently|right now|for now|this (?:quarter|month|time)))?\W*$''',
+  '''^\W*(?:currently,?\s+)?(?:we|the (?:pmc|project|community))\s+(?:currently\s+)?(?:do(?:es)? not|do(?:es)?n\W?t)\s+(?:currently\s+)?(?:need|require|request)\s+(?:any\s+)?(?:(?:further|additional|specific|special|particular|immediate|other|outside|board)\s+){0,2}(?:help|assistance|support|actions?|attention|input|intervention)(?:\s+(?:from|by|of)\s+the\s+board)?(?:\s+(?:at (?:this|the) (?:time|moment|point)|currently|right now|for now|this (?:quarter|month|time)))?\W*$''',
+  '''^\W*(?:help|assistance|board action|action)\s+(?:is\s+)?not\s+(?:needed|required)(?:\s+(?:from|by|of)\s+the\s+board)?(?:\s+(?:at (?:this|the) (?:time|moment|point)|currently|right now|for now|this (?:quarter|month|time)))?\W*$''',
 ]
 
 [[theme]]

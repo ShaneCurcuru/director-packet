@@ -33,6 +33,7 @@ are no issues requiring Board attention".
 
 - "None. We graduated in August." counts as nothing raised.
 - "None, but why were we asked for this?" counts as raised.
+- "No help needed at this time" counts as nothing raised, but only when the PMC says nothing else.
 - With no such heading, the answer is unknown, not "none".
 
 ## Concerns that come back
