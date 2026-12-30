@@ -149,6 +149,7 @@ class Parsing(unittest.TestCase):
         later = "\n\n## Project Activity:\nRecent releases:\n- 2.31 was released on 2026-07-30.\n"
         for words, want in [
             ("on 2019-08-17.", {"name": "Name not given", "date": "2019-08-17"}),
+            ("made on 2019-08-17.", {"name": "Name not given", "date": "2019-08-17"}),
             ("Kim Lee in Feb 2023.", None),
             ("Kim Lee in Feb 2023.\n- No new PMC members. Last addition was Bo Ek on 2024-04-21.", None),
             ("Bo van Ek - Lee on 2024-04-21.", {"name": "Bo van Ek - Lee", "date": "2024-04-21"}),

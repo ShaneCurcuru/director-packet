@@ -226,7 +226,7 @@ def _last_addition(text: str, kind: str, meeting: str) -> dict | None:
     label = "PMC members?" if kind == "pmc" else "committers?"
     # The name is optional, and must not run on to a date further down the report.
     name = r"((?:(?! #+ |\. [-*\u2022] |\d{4}-\d\d).)+?)"
-    none_new = re.search(rf"No new {label}\. Last addition was (?:{name} )?on (\d{{4}}-\d\d-\d\d)", flat, re.I)
+    none_new = re.search(rf"No new {label}\. Last addition was (?:made |{name} )?on (\d{{4}}-\d\d-\d\d)", flat, re.I)
     if none_new:
         right = _is_date(none_new[2]) and none_new[2] <= meeting
         return {"name": none_new[1] or "Name not given", "date": none_new[2]} if right else None
