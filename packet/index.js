@@ -15,7 +15,7 @@
  */
 
 import { dueFor, upcomingMonths, usualMeeting } from "./due.js";
-import { loadCommittees, loadReleases, loadReportIndex, readReleases, readRoster } from "./sources.js";
+import { loadCommittees, loadReleases, loadReportIndex, oldCopy, readReleases, readRoster } from "./sources.js";
 import { REASONS, card, el, fill, link, localToday, monthName } from "./view.js";
 
 const main = document.getElementById("main");
@@ -48,6 +48,7 @@ function row({ id, reasons }, committee, history, releases) {
 try {
   const [committees, reports, releases] = await Promise.all([
     loadCommittees(), loadReportIndex(), loadReleases().catch(() => null)]);
+  const old = oldCopy("_cache/committees.json") ?? oldCopy("_cache/releases.json");
   const byId = new Map(committees.map((c) => [c.id, c]));
 
   const render = () => {
@@ -61,6 +62,7 @@ try {
         ? el("p", { class: "small soft" }, `Reports come from published minutes, which run to ${reports.doc.latest_meeting}. A report marked missing there may have been filed since.`)
         : el("p", { class: "note" }, `Report history is not available (${reports.detail}). Run report-history first. Missed reports are not in this list.`),
       releases ? null : el("p", { class: "note" }, "Release dates are not available."),
+      old ? el("p", { class: "note" }, `Rosters or release dates can be out of date: ${old}.`) : null,
       el("div", { class: "scroll", tabIndex: 0, role: "region", ariaLabel: "Projects expected" }, el("table", {},
         el("thead", {}, el("tr", {}, ["Project", "Why it is listed", "Last report", "State it declared", "Latest release", "Newest PMC member", "Newest committer, per report"]
           .map((h) => el("th", { scope: "col" }, h)))),
