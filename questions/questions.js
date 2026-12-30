@@ -475,6 +475,42 @@ export const RULES = [
     },
   },
   {
+    id: "few-votes", area: "Releases", needs: ["releaseChecks"],
+    expects: "Three PMC members voted for each release",
+    asks: ["Which three PMC members voted for this release?"],
+    about: "A release needs at least three votes in favour from PMC members. Fewer can mean that nobody noticed the rule, or that the PMC has too few active people.",
+    how: () => "Reads the public thread of every vote of the past 12 months that passed or led to a release, and counts the people who voted +1 and were on the PMC when it ended. It also counts PMC members that the result names. If a release has three only with votes after the end, or with the member who called the vote and did not write +1, it says so but does not ask. If a release has three votes only with people who called their vote binding, or whose names are close to one on the PMC, the answer is unknown. So it is if a mail could not be read. People are matched by Apache ID or by name. So it misses someone who writes from another address under another name, who has left the PMC since, or who voted on a private list. Open the thread before asking.",
+    check(e) {
+      const { votes } = e.releaseChecks.doc;
+      if (votes.status === "missing") return { unknown: `Release votes are not available: ${votes.detail}.` };
+      const counted = votes.list.filter((v) => v.plus_ones);
+      if (!counted.length) return { unknown: `No votes could be counted for a release since ${votes.from}.` };
+      const short = counted.filter((v) => v.plus_ones.members.length < 3);
+      const found = ({ members, late, caller }) => members.length + late.length + (caller ? 1 : 0);
+      const under = short.filter((v) => found(v.plus_ones) < 3);
+      // Someone who calls their vote binding, or has a similar name, may be on the PMC under another name.
+      const claims = (v) => v.plus_ones.others.filter((o) => (o.says_binding || o.maybe) && !o.joined);
+      const few = under.filter((v) => found(v.plus_ones) + claims(v).length < 3);
+      if (!few.length && under.length) return { unknown: `Some votes came from people who may be on the PMC under another name, because they called their vote binding or have a similar name: ${under.slice(0, 5).map((v) => `${claims(v).map((o) => o.name).join(" and ")} on "${v.subject}"`).join(", ")}.` };
+      if (!few.length) return { met: `${plural(counted.length, "release vote")} since ${votes.from}, each with votes from at least three PMC members.`
+        + (short.length ? ` Some have three only with votes after the end, or with the person who called the vote and did not write +1: ${short.slice(0, 5).map((v) => `"${v.subject}"`).join(", ")}${short.length > 5 ? ` and ${short.length - 5} more` : ""}.` : ""), sources: short.slice(0, 5).map((v) => v.source) };
+      const other = (o) => (o.joined ? `${o.name} (joined the PMC on ${o.joined})` : o.name);
+      return {
+        person: true,
+        question: "Which three PMC members voted for this release?",
+        because: few.slice(0, 5).map((v) => {
+          const { members, late, caller, others } = v.plus_ones;
+          return `"${v.subject}", started ${v.started}: ${members.length ? `votes found from ${plural(members.length, "PMC member")}, ${members.join(" and ")}` : "no vote found from a PMC member"}.`
+            + (late.length ? ` After it ended: ${late.join(" and ")}.` : "")
+            + (caller ? ` ${caller} called the vote and did not write +1.` : "")
+            + (others.length ? ` Also +1, but not matched to the PMC as it is today: ${others.map(other).join(", ")}. They may have left since, or use another name.` : "")
+            + (v.hours !== null && v.hours < 72 ? ` It closed after ${plural(v.hours, "hour")}.` : "");
+        }).join(" ") + (few.length > 5 ? ` And ${few.length - 5} more.` : ""),
+        sources: few.slice(0, 5).map((v) => v.source),
+      };
+    },
+  },
+  {
     id: "unfinished-votes", area: "Releases", needs: ["releaseChecks"],
     expects: "Release votes end with a result, or a newer candidate follows",
     asks: ["What happened after voting began?"],

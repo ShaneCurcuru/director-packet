@@ -16,8 +16,9 @@ limitations under the License.
 
 # Release checks
 
-Three things about each project's releases: how its release votes ended, whether its current
-files have signatures and checksums, and how long it usually goes between releases. Public
+Four things about each project's releases: how its release votes ended, how many PMC members
+voted, whether its current files have signatures and checksums, and how long it usually goes
+between releases. Public
 sources only.
 
 ## Run it
@@ -41,6 +42,8 @@ one every 8.64 seconds:
 | --- | --- |
 | Release dates and files, and votes held in ATR | The [ATR API](https://releases.apache.org/docs/reference-api-cli#api-endpoints): `/api/projects/list`, `/api/releases/list`, `/api/catalog/project/<component>` |
 | All other release votes | Public list archives, <https://lists.apache.org/>. ATR has no record of votes held only by mail, or that never led to a release |
+| Members of each PMC, and their names | LDAP, as [Whimsy](https://whimsy.apache.org/public/) publishes it: `public_ldap_projects.json` and `public_ldap_people.json` |
+| When they joined | Whimsy's `committee-info.json`. LDAP has no join dates |
 | List of committees | comdev-metrics, <https://projects.apache.org/metrics/> |
 
 ATR has old releases too, so nothing else is needed for dates and files. Links go to the
@@ -57,7 +60,7 @@ what could not be read. If all parts are missing, `failed` says whether a failed
 
 **`votes.list`**, newest first: `subject`, `versions`, `candidate`, `list`, `started`, `ended`,
 `published`, `source`, `end_source`, `followed` (a later vote on the same component, or a
-published release) and `state`:
+published release), `retried` (a later vote on the same version), `hours` (from the call to the mail that closed it), `plus_ones` and `state`:
 
 | State | Meaning |
 | --- | --- |
@@ -67,6 +70,15 @@ published release) and `state`:
 | `published` | No closing mail was recognised, but the version is in the catalog with a date from 7 days before the vote to 90 days after its start. Most of these votes did pass; the wording was unusual |
 | `open` | None of these, and it is 14 days old or less, or newer than the catalog |
 | `no-result` | None of these after 14 days |
+
+`plus_ones` is null unless this was the last vote on a version, and a mail says that it passed or the version was published, and the roster
+could be read. `members` are
+the PMC members who voted +1 or are named in the result, `late` those who did so after the vote
+ended, `caller` the member who called the vote if they never wrote +1, `others` everyone else
+who voted +1. Someone who joined the PMC after the vote is in
+`others`, with `joined`. `says_binding` means that the person called the vote binding, and `maybe` that the name is close to
+a member's, but not close enough to say so. It is null too if there are fewer than three `members` and a mail that
+could hold a vote could not be read.
 
 **`files`**: `releases` and `packages` counted, `unread` releases (without a file list, or not
 readable), and one entry for each release with packages that lack a signature
@@ -95,8 +107,13 @@ The subjects and phrases in `tests/` are real ones, so add new forms there first
 - If one version had several candidates, a mail with a wrong number, or with none, can put a
   result on the wrong candidate.
 - The archive gives the first 200 characters of each mail. The last few mails are read in
-  full only when a vote would otherwise be `no-result`. Votes are not counted, and a result
-  in unusual words can still be missed.
+  full only when a vote would otherwise be `no-result`, or would have fewer than three votes by
+  PMC members. A result in unusual words can still be missed.
+- Lists of mail in the archive shorten addresses, so voters are matched to the PMC by name. Where
+  that fails, a mail from an apache.org address is opened, which gives the Apache ID. A vote is
+  missed if the person writes from another address under another name, has left the PMC since,
+  or voted on a private list. The caller's own vote is in
+  `members` only if they say so.
 - The catalog can miss a signature or checksum whose name differs in upper and lower case,
   such as `.MD5`. It can also lag by some days.
 - Files are not downloaded and signatures are not verified. KEYS is not checked.
@@ -105,6 +122,6 @@ The subjects and phrases in `tests/` are real ones, so add new forms there first
 
 `cache/release-checks/_cache/_atr.json` is ATR's list of releases, kept for one day. The other files in
 `cache/release-checks/_cache/` keep the subject, time, list, sender's name and ids of vote mail, never the
-text or an address, and what was found for each release.
+text or an address (a sender without a name gets a short code), and what was found for each release.
 
 Tests: `python3 -m unittest discover release-checks/tests`

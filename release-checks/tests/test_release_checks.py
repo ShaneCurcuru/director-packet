@@ -236,6 +236,7 @@ class Subjects(unittest.TestCase):
             ("I'm closing this vote tomorrow if nobody objects.", None),
             ("If nobody objects I will cancel this vote", None),
             ("The vote has not passed yet.", None),
+            ("We miss another binding vote to be able to close the vote.", None),
         ]:
             self.assertEqual(R.closing_words(text), want, text)
 
@@ -606,6 +607,305 @@ class Votes(unittest.TestCase):
         self.assertIsNone(R.digest(mail("2026-12-20", "[VOTE] Release Foo 1.0.0", lst="jira")))
         self.assertIsNone(R.digest({**mail("2026-12-20", "[VOTE] Release Foo 1.0.0"), "private": True}))
         self.assertNotIn("body", R.digest(mail("2026-12-20", "[VOTE] Release Foo 1.0.0")) or {"body": ""})
+
+
+PMC = {
+    "kim": {"name": "Kim Lee", "date": "2020-01-01"},
+    "ann": {"name": "Ann B. Ó Neill", "date": "2020-01-01"},
+    "bobr": {"name": "Robin Ray", "date": "2020-01-01"},
+    "hui": {"name": "Hui Fei", "date": "2026-10-20"},
+    "joe": {"name": "Joseph Kessselman", "date": "2020-01-01"},
+    "pal": {"name": "Peter Moss", "also": "Gazda", "date": "2020-01-01"},
+}
+
+
+class Counting(unittest.TestCase):
+    CALL = "[VOTE] Release Foo 1.0.0 RC1"
+
+    def count(self, *mails, whole=None, raw=None):
+        """The votes found when the list shows ``mails``, and opening one gives ``whole`` text."""
+        kept = [m for m in map(R.digest, [mail("2026-08-26", self.CALL, "call"), *mails]) if m]
+        opened = []
+
+        def fetch(url):
+            opened.append(url.partition("id=")[2])
+            return {"body": (whole or {}).get(opened[-1], ""), "from_raw": (raw or {}).get(opened[-1])}
+
+        released = [("foo", "1.0.0", "2026-08-30", None, None)]
+        R.read_votes_in_full(kept, "foo", released, TODAY, TODAY, PMC, fetch)
+        got = R.find_votes(kept, "foo", released, TODAY, TODAY, PMC)[0]
+        return got["plus_ones"], got["hours"], opened
+
+    def reply(self, sender, body="+1", mid=None):
+        return mail("2026-08-27", f"Re: {self.CALL}", mid or sender, "call", f"{sender} <a...@x.org>", body)
+
+    def test_words_of_a_vote(self):
+        for body, want in [
+            ("+1", "+1"),
+            ("+1 (binding)", "+1"),
+            ("\uff0b 1", "+1"),  # typed with a Chinese keyboard
+            ("*+1* from me", "+1"),
+            ("> I call a vote\n\n+1\n\n- checked", "+1"),
+            ("Checked all. My vote: +1.", "+1"),
+            ("-1, the build fails", "-1"),
+            ("+0", None),
+            ("> +1", None),
+            ("We have 3 +1 votes", None),
+            ("[ ] +1 approve", None),
+            ("[x] +1 approve\n[ ] -1 reject", "+1"),
+            ("[ ] +1 approve\n[X] -1 reject", "-1"),
+            ("[ ] Beta\n[x] General Availability (GA)", "+1"),
+            ("[x] Beta\n[ ] General Availability (GA)", None),
+            ("Java 1.8+11 works", None),
+            ("- 1 typo, not a blocker\n\n+1 (binding)", "+1"),
+            ("- 1 more thing: thanks for the docs", None),
+            ("Was -1, fixed now: +1", "+1"),
+            ("+1\n\nIt would be -1 without the fix", "+1"),
+            ("[+1] approve", "+1"),
+            ("[+1] approve\n[-1] reject", None),
+            ('"+1"', "+1"),
+            ("+1000", "+1"),
+        ]:
+            self.assertEqual(R.cast(body, closing=False), want, body)
+        for body, want in [
+            ("Passed with +1 Ann, +1 Bob", None),
+            ("Closing with my own +1.", "+1"),
+            ("+1 from me too", "+1"),
+        ]:
+            self.assertEqual(R.cast(body, closing=True), want, body)
+
+    def test_names(self):
+        for sender, want in [
+            ("Kim Lee", "kim"),
+            ("Lee, Kim", "kim"),
+            ("K. Lee", "kim"),
+            ("kim", "kim"),
+            ("Ann O\u0301 Neill", "ann"),
+            ("Rob Ray", "bobr"),
+            ("Kim L", "kim"),
+            ("kim.apache.org", "kim"),
+            ("Joseph Kesselman", "joe"),
+            ("Peter Moss", "pal"),
+            ("Gazda", "pal"),
+            ("Kim Leeds", None),
+            ("Tom Lee", None),
+            ("Lee", None),
+        ]:
+            self.assertEqual(R.member(sender, PMC)[0], want, sender)
+        two = {**PMC, "kim2": {"name": "Kimberly Lee", "date": "2020-01-01"}}
+        self.assertEqual(R.member("K. Lee", two), (None, True))  # one of them, but which?
+        self.assertEqual([R.member(n, two)[0] for n in ("Kim Lee", "Kimberly Lee", "Lee Kim")], ["kim", "kim2", "kim"])
+
+    def test_names_that_are_only_alike(self):
+        for a, b, want in [
+            ("Xiaoming Li", "Xiaohong Li", 1),
+            ("Wei Li", "Li Wei Zhang", 1),
+            ("Andy Lee", "Andrew Lee", 1),
+            ("Marco Rossi", "Maria Rossi", 1),
+            ("Ann Li", "Bo Li", 0),
+            ("José García", "Jose Garcia", 3),
+            ("Dan Smith", "Daniel Smith", 2),
+        ]:
+            self.assertEqual(R.alike(R.words(a), R.words(b)), want, (a, b))
+        german = {"js": {"name": "Jörg Schmidt", "date": "2020-01-01"}}
+        self.assertEqual(R.member("Joerg Schmidt", german)[0], "js")
+        got, _, _ = self.count(self.reply("Robert Ray"))
+        self.assertEqual((got["members"], got["others"][0]["maybe"]), ([], True))
+
+    def test_only_people_on_the_pmc_by_the_end_of_the_vote_count(self):
+        result = mail("2026-08-27T14:00", f"[RESULT]{self.CALL}", "end", body="Passed with 3 +1: Ann, Hui Fei, Zed Moe")
+        got, hours, _ = self.count(
+            self.reply("Ann O'Neill"), self.reply("Hui Fei"), self.reply("Zed Moe", "+1 (binding)"), result
+        )
+        self.assertEqual(got["members"], ["Ann B. Ó Neill"])
+        self.assertEqual(
+            got["others"],
+            [
+                {"name": "Hui Fei", "joined": "2026-10-20", "says_binding": False, "maybe": False},
+                {"name": "Zed Moe", "joined": None, "says_binding": True, "maybe": False},
+            ],
+        )
+        self.assertEqual(hours, 26)
+
+    def test_a_result_can_name_people_whose_mail_was_not_found(self):
+        result = mail("2026-08-30", f"[RESULT]{self.CALL}", "end", body="The vote passes")
+        text = "The vote passes.\n+1 Ann P. Neill\n+1 bobr\n+1 Kim Lee\n\nThanks to all,\nto everyone\nKim Lee"
+        got, _, opened = self.count(result, whole={"end": text})
+        self.assertEqual(got["members"], ["Ann B. Ó Neill", "Kim Lee", "Robin Ray"])
+        self.assertEqual(opened, ["end"])
+        signed = "The vote passes.\n+1 Ann Neill\n+1 bobr\n\nThanks to all,\nto everyone\nKim Lee"
+        self.assertEqual(self.count(result, whole={"end": signed})[0]["members"], ["Ann B. Ó Neill", "Robin Ray"])
+
+    def test_a_vote_far_down_in_a_mail_is_read_in_full(self):
+        got, _, opened = self.count(self.reply("Ann Neill", "I checked"), whole={"Ann%20Neill": "I checked\n+1"})
+        self.assertEqual(got["members"], ["Ann B. Ó Neill"])
+        self.assertIn("Ann%20Neill", opened)
+
+    def test_nothing_is_opened_when_three_votes_are_plain(self):
+        got, _, opened = self.count(*map(self.reply, ("Ann Neill", "Robin Ray", "Kim Lee")))
+        self.assertEqual((len(got["members"]), opened), (3, []))
+
+    def test_votes_after_the_end_are_kept_apart(self):
+        result = mail("2026-08-28", f"[RESULT]{self.CALL}", "end", body="Passed")
+        later = [
+            mail("2026-11-11", f"Re: {self.CALL}", f"late {n}", "call", f"{n} <a@x>", "+1")
+            for n in ("Robin Ray", "Hui Fei")
+        ]
+        got, _, _ = self.count(self.reply("Ann Neill"), self.reply("Hui Fei"), result, *later)
+        self.assertEqual((got["members"], got["late"]), (["Ann B. Ó Neill"], ["Hui Fei", "Robin Ray"]))
+        self.assertEqual(
+            got["others"], [{"name": "Hui Fei", "joined": "2026-10-20", "says_binding": False, "maybe": False}]
+        )
+
+    def test_an_apache_address_gives_the_id_when_the_name_does_not(self):
+        nick = mail("2026-08-27", f"Re: {self.CALL}", "n", "call", "rainbow <bo...@apache.org>", "+1")
+        got, _, _ = self.count(nick, raw={"n": "rainbow <bobr@apache.org>"})
+        self.assertEqual((got["members"], got["others"]), (["Robin Ray"], []))
+        got, _, _ = self.count(nick, raw={"n": "rainbow <boris@apache.org>"})
+        self.assertEqual(
+            (got["members"], got["others"]),
+            ([], [{"name": "rainbow", "joined": None, "says_binding": False, "maybe": False}]),
+        )
+
+    def test_a_vote_not_seen_yet_from_an_apache_address_no_name_fits(self):
+        got, _, opened = self.count(
+            mail("2026-08-27", f"Re: {self.CALL}", "m", "call", "Mick <bo...@apache.org>", "> a long quote"),
+            whole={"m": "> a long quote\n\n+1\n\nChecked"},
+            raw={"m": "Mick <bobr@apache.org>"},
+        )
+        self.assertIn("m", opened)
+        self.assertEqual((got["members"], got["others"]), ([PMC["bobr"]["name"]], []))
+
+    def test_a_changed_vote_counts_once(self):
+        later = mail("2026-08-28", f"Re: {self.CALL}", "b", "call", "Robin Ray <a@x>", "-1, it is broken")
+        self.assertEqual(self.count(self.reply("Robin Ray"), later)[0]["members"], [])
+
+    def test_ldap_says_who_is_on_the_pmc(self):
+        answers = {
+            R.LDAP: {"projects": {"foo": {"owners": ["pal", "new"], "members": ["pal", "new", "gone"]}}},
+            R.PEOPLE: {"people": {"pal": {"name": "Peter Moss"}, "new": {"name": "New One"}}},
+            R.COMMITTEE_INFO: {
+                "committees": {
+                    "foo": {
+                        "roster": {
+                            "pal": {"name": "Gazda", "date": "2020-01-01"},
+                            "gone": {"name": "Gone Two", "date": "2019-01-01"},
+                        }
+                    }
+                }
+            },
+        }
+        self.assertEqual(
+            R.rosters(answers.__getitem__)["foo"],
+            {
+                "pal": {"name": "Peter Moss", "also": "Gazda", "date": "2020-01-01"},
+                "new": {"name": "New One", "also": None, "date": ""},
+            },
+        )
+
+    def test_the_caller_is_named_unless_they_voted(self):
+        got, _, _ = self.count(self.reply("Ann Neill"))
+        self.assertEqual((got["members"], got["caller"]), (["Ann B. Ó Neill"], "Kim Lee"))
+        got, _, _ = self.count(self.reply("Ann Neill"), self.reply("Kim Lee"))
+        self.assertIsNone(got["caller"])
+
+    def test_who_calls_a_vote_binding(self):
+        for body, want in [
+            ("+1 (binding)", True),
+            ("+1 binding", True),
+            ("+1 (non-binding)", False),
+            ("+1", False),
+            ("+1 from me (binding)", True),
+            ("Binding +1", True),
+            ("Non-binding +1", False),
+        ]:
+            self.assertEqual(R.digest(self.reply("Zed", body))["binding"], want, body)
+
+    def test_a_vote_that_says_the_candidate_passed_tests(self):
+        texts = (
+            "+1 (binding)\n\nThe release candidate passed all my tests.",
+            "+1. RC1 passes our tests",
+            "+1 The release was successful",
+        )
+        got, _, _ = self.count(*map(self.reply, ("Ann Neill", "Robin Ray", "Peter Moss"), texts))
+        self.assertEqual(len(got["members"]), 3)
+
+    def test_a_result_counts_only_those_it_lists_in_favour(self):
+        roster = {**PMC, "will": {"name": "William Stone", "date": "2020-01-01"}}
+        for text, want in [
+            ("Passed.\n+1 Ann Neill\n+1 Robin Ray\n-1 William Stone", ["ann", "bobr"]),
+            ("Passed. We will announce soon.\nThanks to Ann Neill and Robin Ray", []),
+            ("Binding +1:\n - Ann Neill\n - bobr\n\nNon-binding +1:\n - Peter Moss", ["ann", "bobr"]),
+            ("3 +1 and no -1 votes:\n* Ann Neill\n* Robin Ray\n* will", ["ann", "bobr", "will"]),
+            ("Ann Neill +1 (binding)\nPeter Moss +1 (non-binding)\nWilliam Stone +1", ["ann", "will"]),
+            ("Passed with 3 +1s.\nVotes (Apache IDs)\nann\nbobr", ["ann", "bobr"]),  # Pekko
+            ("3 +1 bindings\nann will bobr\nwill Peter do it?", ["ann", "bobr", "will"]),  # Doris
+            ("Votes from Ann Neill, Robin Ray and Peter Moss", ["ann", "bobr", "pal"]),
+            ("+1 votes: Ann Neill, will\n0 votes: Peter Moss\n\nCheers\nRobin Ray", ["ann", "will"]),
+        ]:
+            self.assertEqual(sorted(R.named_in(text, roster, set())), want, text)
+
+    def test_a_result_does_not_undo_a_vote_against(self):
+        result = mail("2026-08-30", f"[RESULT]{self.CALL}", "end", body="The vote passes")
+        whole = {"end": "The vote passes\n+1 Ann Neill\n+1 Robin Ray", "Robin%20Ray": "-1, broken"}
+        got, _, _ = self.count(self.reply("Robin Ray", "-1, broken"), result, whole=whole)
+        self.assertEqual(got["members"], ["Ann B. Ó Neill"])
+
+    def test_a_callers_own_result_is_their_last_word(self):  # as in Airflow, where a -1 was for one provider
+        result = mail("2026-08-30", f"[RESULT]{self.CALL}", "end", body="The vote passes")
+        whole = {"end": "The vote passes\n+1 Ann Neill\n+1 Kim Lee", "Kim%20Lee": "-1 (binding) for foo-extras"}
+        got, _, _ = self.count(self.reply("Kim Lee", "-1 (binding) for foo-extras"), result, whole=whole)
+        self.assertEqual(got["members"], ["Ann B. Ó Neill", "Kim Lee"])
+
+    def test_a_mail_that_cannot_be_read_leaves_the_vote_unknown(self):
+        mails = (mail("2026-08-26", self.CALL, "call"), self.reply("Ann Neill", "I checked"))
+        kept = [m for m in map(R.digest, mails) if m]
+        released = [("foo", "1.0.0", "2026-08-30", None, None)]
+
+        def broken(url):
+            raise OSError("timeout")
+
+        self.assertEqual(R.read_votes_in_full(kept, "foo", released, TODAY, TODAY, PMC, broken), "timeout")
+        self.assertIsNone(R.find_votes(kept, "foo", released, TODAY, TODAY, PMC)[0]["plus_ones"])
+
+    def test_no_address_is_kept(self):
+        for sender in ("zed@example.com", "<zed@example.com>", '"zed@example.com" <zed@example.com>'):
+            kept = R.digest(mail("2026-08-27", self.CALL, sender=sender))
+            self.assertNotIn("example", json.dumps(kept))
+            self.assertRegex(kept["sender"], r"^\(no name \w{4}\)$")
+
+    def test_a_caller_who_votes_against_is_not_counted(self):
+        got, _, _ = self.count(self.reply("Kim Lee", "-1, I found a bug"))
+        self.assertIsNone(got["caller"])
+
+    def test_only_the_last_candidate_is_counted(self):
+        mails = [mail("2026-08-20", "[VOTE] Release Foo 1.0.0 RC0"), mail("2026-08-26", self.CALL)]
+        kept = [m for m in map(R.digest, mails) if m]
+        released = [("foo", "1.0.0", "2026-08-30", None, None)]
+        R.read_votes_in_full(kept, "foo", released, TODAY, TODAY, PMC, lambda url: {"body": ""})
+        got = R.find_votes(kept, "foo", released, TODAY, TODAY, PMC)
+        self.assertEqual([v["plus_ones"] is None for v in got], [False, True])
+
+    def test_votes_that_led_to_no_release_are_not_counted(self):
+        self.assertIsNone(votes([mail("2026-08-26", self.CALL)])[0]["plus_ones"])
+
+    def test_a_vote_that_passed_counts_without_a_catalogue_entry(self):
+        def counted(end, whole=None, subject="[RESULT] "):
+            mails = [
+                mail("2026-08-20", self.CALL, "call"),
+                mail("2026-08-24", subject + self.CALL, "end", "call", body=end),
+            ]
+            kept = [m for m in map(R.digest, mails) if m]
+            R.read_votes_in_full(kept, "foo", [], TODAY, TODAY, PMC, lambda url: {"body": whole or end})
+            return R.find_votes(kept, "foo", [], TODAY, TODAY, PMC)[0]["plus_ones"]
+
+        self.assertEqual(counted("The vote passes.")["members"], [])
+        self.assertEqual(
+            counted("Hello all", "Hello all\nThe vote passes.\n+1 Ann Neill")["members"], ["Ann B. Ó Neill"]
+        )
+        # Nothing says that these led to a release.
+        self.assertIsNone(counted("Not enough votes were cast, so we will not release this."))
+        self.assertIsNone(counted("I am closing this vote.", subject="Re: "))
 
 
 class Gaps(unittest.TestCase):

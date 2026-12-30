@@ -56,6 +56,7 @@ const DETAILS = {
   "pmc-shrank": [{ file: ROSTERS, name: "size_year_ago" }, { file: ROSTERS, name: "snapshot_changes" }],
   "few-pmc-seen": [{ file: MAIL, name: "match_roster" }],
   "stated-release": [{ file: "questions/questions.js", name: "compareRelease" }, { file: HISTORY, name: "stated_release" }],
+  "few-votes": [{ file: CHECKS, name: "count_votes" }, { file: CHECKS, name: "cast" }, { file: CHECKS, name: "member" }, { file: CHECKS, name: "read_votes_in_full" }],
   "unfinished-votes": [{ file: CHECKS, name: "find_votes" }, { file: CHECKS, name: "parse_subject" }, { file: CHECKS, name: "closing_words" }, { file: CHECKS, name: "read_in_full" }],
   "release-files": [{ file: CHECKS, name: "files_part" }, { file: CHECKS, name: "check_release" }],
   "release-gap": [{ file: CHECKS, name: "cadence" }],
