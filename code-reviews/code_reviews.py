@@ -42,6 +42,7 @@ import urllib.request
 from calendar import monthrange
 from collections import Counter
 from datetime import UTC, date, datetime
+from http.client import HTTPException
 from typing import TYPE_CHECKING
 
 from asf_access import Access, add_robots_option
@@ -75,6 +76,14 @@ query($q: String!, $after: String) {
 BOTS = re.compile(
     r"\[bot\]$|-bot$|^bot-|^asf-?ci|^copilot|coderabbit|codecov|sonar|^github-actions|^gemini-code-assist", re.I
 )
+
+
+# What an answer in another form than usual leads to.
+UNEXPECTED = (LookupError, TypeError, AttributeError, HTTPException)
+
+
+class NothingToReadError(Exception):
+    """The project has no pull requests on GitHub to read, which is not a failure."""
 
 
 def is_bot(author: dict | None) -> bool:
@@ -189,6 +198,8 @@ def fetch_month(ask, org: str, repo: str, ym: str) -> dict:
     pulls, after = [], None
     while True:
         page = ask(q, after)
+        if not isinstance(page["issueCount"], int):
+            raise TypeError("no number of pull requests")
         pulls += [n for n in page["nodes"] if n]
         if not page["pageInfo"]["hasNextPage"] or len(pulls) >= MAX_PULLS:
             return {**digest(pulls), "merged": page["issueCount"]}
@@ -216,13 +227,13 @@ def update_project(pid: str, data_dir: Path, get, ask, today: date) -> dict | No
     try:
         metrics = get(f"{METRICS}{pid}_git.json")
         if metrics.get("vcs") != "github":
-            raise LookupError("no GitHub repositories in the metrics")
+            raise NothingToReadError("no GitHub repositories in the metrics")
         cache["org"], cache["repos"] = metrics.get("org") or "apache", busiest_repos(metrics)
         if not cache["repos"]:
-            raise LookupError("no repository with commits in the past 12 months")
+            raise NothingToReadError("no repository with commits in the past 12 months")
         read_months(cache, ask, today)
         cache["checked"] = today.isoformat()
-    except LookupError as e:
+    except NothingToReadError as e:
         doc = {
             "schema": SCHEMA,
             "module": "code-reviews",
@@ -233,10 +244,12 @@ def update_project(pid: str, data_dir: Path, get, ask, today: date) -> dict | No
         }
         write_json(data_dir / f"{pid}.json", doc)
         return doc
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+    except (OSError, ValueError, subprocess.SubprocessError, *UNEXPECTED) as e:
         print(f"  {pid}: {e}", file=sys.stderr)
         late = isinstance(e, subprocess.TimeoutExpired)  # its own text is the whole query
         why = f"no answer from GitHub in {e.timeout:g} seconds" if late else str(e)[:200]
+        if isinstance(e, UNEXPECTED):  # their own text says little
+            why = f"an unexpected answer, {e!r}"[:200]
         status, detail = "degraded", f"not all reviews could be read ({why})"
     write_json(cache_path, cache)
     if not cache.get("checked"):
