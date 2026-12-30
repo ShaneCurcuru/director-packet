@@ -117,8 +117,15 @@ td.date .small { display: block; white-space: normal; }
 select, button { font: inherit; color: inherit; background: var(--dp-surface-card); padding: var(--dp-spacing-xs) var(--dp-spacing-sm);
   border: var(--dp-stroke-hairline) solid var(--dp-border-control); border-radius: var(--dp-rounded-sm); }
 button { cursor: pointer; }
-button:disabled { cursor: default; }
-.refresh { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--dp-spacing-xs) var(--dp-spacing-sm); }
+button:disabled { cursor: default; opacity: .5; }
+/* Less important than what the card says: the size of evidence metadata */
+.refresh, .notice { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--dp-spacing-xs) var(--dp-spacing-sm);
+  color: var(--dp-text-muted); font-size: var(--ev-font-size); }
+.refresh button, .notice button { padding: 0 var(--dp-spacing-sm); }
+.notice { position: fixed; right: var(--dp-spacing-lg); bottom: var(--dp-spacing-lg); max-width: calc(100vw - 2 * var(--dp-spacing-lg));
+  padding: var(--dp-spacing-md) var(--dp-spacing-lg); background: var(--dp-surface-card); color: var(--dp-text-default);
+  border: var(--dp-stroke-hairline) solid var(--dp-border-control); border-radius: var(--dp-rounded-md); box-shadow: var(--dp-shadow-card); }
+.notice[hidden] { display: none; }
 .note, pre { background: var(--dp-surface-inset); border-radius: var(--dp-rounded-sm); padding: var(--dp-spacing-lg); max-width: var(--dp-spacing-layout-evidence); }
 main > .note { background: var(--dp-surface-card); margin-bottom: var(--dp-spacing-lg); }
 .note > :last-child { margin-bottom: 0; }
@@ -135,7 +142,7 @@ summary { font: var(--dp-typography-body-strong); cursor: pointer; }
   :root { color-scheme: light; }
   body { background: none; font-size: 10pt; }
   main { max-width: none; padding: 0; }
-  .masthead, select, button { display: none; }
+  .masthead, select, button, .notice { display: none; }
   .card { box-shadow: none; padding: 0; background: none; }
   .columns { columns: 2; column-gap: var(--dp-spacing-xl); }
   .note, pre { padding: 0; background: none; max-width: none; }

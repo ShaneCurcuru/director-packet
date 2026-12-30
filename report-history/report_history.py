@@ -785,8 +785,9 @@ def add_follow_ups(data_dir: Path, minutes: dict | None, today: date) -> None:
     for file in data_dir.glob("[!_]*.json"):
         if (doc := read_json(file)) and doc.get("project"):
             since = _back(today, MINUTES_MONTHS)
-            doc["follow_ups"] = None if minutes is None else follow_ups(doc["project"], minutes, since)
-            write_json(file, doc)
+            found = None if minutes is None else follow_ups(doc["project"], minutes, since)
+            if "follow_ups" not in doc or doc["follow_ups"] != found:  # the time of the file says when it was refreshed
+                write_json(file, {**doc, "follow_ups": found})
 
 
 def rebuild(data_dir: Path, today: date) -> int:

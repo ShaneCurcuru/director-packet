@@ -187,6 +187,7 @@ class Refresh:
                 start_new_session=True,  # so that only stop() ends it, also when the terminal is closed
             )
             self.running = {"module": module, "project": project, "started": round(time.time() * 1000)}
+        self._log(f"Refreshing {module} for {project}")
         threading.Thread(target=self._follow, args=(self.process, f"{module}/{project}"), daemon=True).start()
         return True
 
@@ -198,6 +199,11 @@ class Refresh:
             if self.running:
                 self.ended[name] = {"started": self.running["started"], "why": why if process.returncode else None}
             self.running = None
+        module, project = name.split("/")
+        self._log(f"{'Not complete' if process.returncode else 'Done'}: {module} for {project}")
+
+    def _log(self, words: str) -> None:
+        print(f"{time.strftime('%H:%M')} {words}", flush=True)
 
     def status(self) -> dict:
         with self.lock:

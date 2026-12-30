@@ -21,6 +21,7 @@ import time
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import report_history as R
@@ -73,6 +74,19 @@ class FollowUps(unittest.TestCase):
 
 11. Unfinished Business
 </pre>"""
+
+    def test_a_file_whose_follow_ups_did_not_change_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            minutes = {"2026-11-18": {"source": "https://x.org/m", "items": []}}
+            (folder / "foo.json").write_text('{"project": "foo"}')
+            R.add_follow_ups(folder, minutes, date(2026, 12, 30))
+            self.assertEqual(json.loads((folder / "foo.json").read_text())["follow_ups"], [])
+            with mock.patch.object(R, "write_json") as write:
+                R.add_follow_ups(folder, minutes, date(2026, 12, 30))
+                write.assert_not_called()
+                R.add_follow_ups(folder, None, date(2026, 12, 30))
+                write.assert_called_once()
 
     def test_follow_ups_in_the_minutes(self):
         got = R.parse_follow_ups(self.MINUTES)

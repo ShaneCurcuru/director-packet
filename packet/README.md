@@ -45,7 +45,8 @@ The web pages, with no build step and no packages. Start them with `python3 pack
 - `passages.js` finds the lines of a report that a "See the report" link opens.
 - `cards.js`, `people-card.js`, `release-card.js`, `settings-card.js` and `sections.js`
   build parts of those pages.
-- `refresh.js` builds the line with a card's collection date and Refresh button. For a button on
+- `refresh.js` builds the line with a card's collection date and Refresh button. It takes the time from
+  the data file, so a module must not rewrite files that did not change. For a button on
   another card, add the module there and to `REFRESHED` in `serve.py`. Its collector must take `--project`,
   `--cache-dir` and `--respect-disallow`, and end with an error code when something is missing.
 - `mysteries.js` builds "Parsing Mysteries", the last card: data that cannot be right, what we did

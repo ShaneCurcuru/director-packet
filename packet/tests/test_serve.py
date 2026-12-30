@@ -399,6 +399,18 @@ class Buttons(Local):
         self.post("/refresh/list-activity/samza")
         self.assertEqual(self.end("list-activity", "no route")["ended"]["list-activity/samza"]["why"], "no route")
 
+    def test_the_console_says_what_was_refreshed(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            for why in ("", "no route"):
+                self.post("/refresh/list-activity/samza")
+                self.end("list-activity", why)
+                (self.top / "list-activity/end").unlink()
+        end, lines = time.monotonic() + 10, []
+        while len(lines) < 4 and time.monotonic() < end:
+            lines = [line.partition(" ")[2] for line in out.getvalue().splitlines()]
+        start, of = "Refreshing list-activity for samza", ": list-activity for samza"
+        self.assertEqual(lines, [start, f"Done{of}", start, f"Not complete{of}"])
+
     def test_a_run_ends_with_the_server(self):
         self.post("/refresh/list-activity/samza")
         self.started("list-activity")
