@@ -30,6 +30,9 @@ From the packet's top folder, with Python 3.14 or later and no packages:
 Run it once a month, after the Board publishes minutes. Later runs take about as long: an
 unchanged page is not sent again, but the wait of 4.8 seconds between pages stays.
 
+The first run, also for one project, reads the past year's minutes as well. That takes about a minute.
+The [Board calendar](https://www.apache.org/foundation/board/calendar.html) says which there are.
+
 ## Output
 
 `cache/report-history/<project>.json`:

@@ -115,22 +115,27 @@ class FollowUps(unittest.TestCase):
         asked = []
 
         def fetch(url):
+            if url == R.CALENDAR:
+                return 200, calendar, None
             asked.append(url)
             if "2026_10" in url:
                 raise OSError("busy")
             return 200, self.MINUTES, None
 
+        # No project was collected for these months, and the oldest meeting is more than a year ago.
+        days = ("2026_10_21", "2026_09_16", "2024_01_17")
+        calendar = "".join(f'<a href="../records/minutes/{d[:4]}/board_minutes_{d}.txt">x</a>' for d in days)
         with tempfile.TemporaryDirectory() as folder:
             data = Path(folder)
-            met = {
-                d: {"source": f"https://x/board_minutes_{d.replace('-', '_')}.html#a"}
-                for d in ("2026-09-16", "2026-10-21")
-            }
-            R.write_json(data / "_cache" / "foo.json", {"meetings": met})
             for _ in range(2):
                 minutes, complete = R.read_minutes(data, fetch, date(2026, 12, 30))
                 self.assertEqual((list(minutes or {}), complete), (["2026-09-16"], False))
-            self.assertEqual([u[-15:-5] for u in asked], ["2026_09_16", "2026_10_21", "2026_10_21"])
+                self.assertEqual((minutes or {})["2026-09-16"]["source"], f"{R.BASE}2026/board_minutes_2026_09_16.html")
+            september, october = (f"{R.BASE}2026/board_minutes_2026_{d}.html" for d in ("09_16", "10_21"))
+            self.assertEqual(asked, [september, october, october])
+            calendar = "a new layout"
+            minutes, complete = R.read_minutes(data, fetch, date(2026, 12, 30))
+            self.assertEqual((list(minutes or {}), complete), (["2026-09-16"], False))
 
 
 class Parsing(unittest.TestCase):
