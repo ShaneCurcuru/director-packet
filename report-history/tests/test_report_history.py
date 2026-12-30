@@ -183,6 +183,25 @@ class Rules(unittest.TestCase):
         self.assertTrue(words("Issues for the board: none, but why were we asked?")["raised"])
         self.assertIsNone(R.board_issue("Issues and pull requests are answered quickly."))
 
+    def test_no_help_needed_is_not_an_issue(self):
+        for words, raised in [
+            ("No help needed at this time", False),
+            ("No further assistance is required from the Board.", False),
+            ("No specific Board action is requested at this time.", False),
+            ("No help from the board is needed right now.", False),
+            ("We don't need any help from the Board at the moment.", False),
+            ("The PMC does not currently require Board action.", False),
+            ("Board action is not required.", False),
+            ("No Board action is requested at this time. Security follow-up has taken longer than it should.", True),
+            ("No help needed, but our chair is stepping down.", True),
+            ("We do not have enough active PMC members.", True),
+            ("No action from the board on our last request.", True),
+            ("No support for our build machines.", True),
+            ("We need help.", True),
+        ]:
+            got = R.board_issue(f"## Issues for the board:\n{words}\n\n## Membership Data:\nx")
+            self.assertEqual(got["raised"], raised, words)
+
     def test_board_issue_stops_at_an_underlined_heading(self):
         got = R.board_issue("Issues For The Board\n====\nA trademark question.\n\nActivity\n====\nMuch.")
         self.assertEqual(got["words"], "A trademark question.")
