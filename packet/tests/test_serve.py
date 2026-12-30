@@ -148,6 +148,23 @@ class Serve(unittest.TestCase):
         self.assertEqual(self.get("/cache/metrics/foo.json").read(), b'{"a": 1}')
         self.assertEqual(self.asked[-1][1]["If-Modified-Since"], DATE)
 
+    def test_a_server_that_runs_for_days_asks_again(self):
+        self.get("/cache/metrics/foo.json")
+        self.files["foo.json"] = b'{"a": 2}'
+        self.now = S.CURRENT - 1
+        self.assertEqual(self.get("/cache/metrics/foo.json").read(), b'{"a": 1}')
+        self.now = S.CURRENT + 1
+        with mock.patch(f"{__name__}.DATE", "Wed, 30 Dec 2026 10:00:00 GMT"):
+            self.assertEqual(self.get("/cache/metrics/foo.json").read(), b'{"a": 2}')
+
+    def test_a_failure_that_is_over_does_not_mark_a_later_copy(self):
+        self.files["foo.json"] = b"<html>"
+        self.assertEqual(self.code("/cache/metrics/foo.json"), 502)
+        self.files["foo.json"], self.now = b'{"a": 1}', S.RETRY + 1
+        self.get("/cache/metrics/foo.json")
+        self.now += S.CURRENT + 1
+        self.assertEqual(self.get("/cache/metrics/foo.json").headers["X-Not-Refreshed"], "")
+
     def test_a_failure_keeps_the_old_copy(self):
         self.get("/cache/metrics/foo.json")
         self.start()
