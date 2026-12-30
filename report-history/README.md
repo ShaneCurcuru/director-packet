@@ -53,6 +53,7 @@ unchanged page is not sent again, but the wait of 4.8 seconds between pages stay
 | `recurring` | Themes found in two or more of the four newest reports |
 | `changes` | Sentences in the newest report that are not in the one before it |
 | `follow_ups` | What a Director agreed to follow up, from the "outstanding action items" in the minutes of the past year: `owner`, `text`, `report` (the meeting whose report led to it), `status` in the Director's words (often empty), and the newest `minutes` that list it, with their `source`. Null if no minutes could be read |
+| `mysteries` | Dates in the four newest reports that cannot be right, for the page's "Parsing Mysteries": `what` is odd, the `text`, what we `did` about it, the `date` of the report and its `source`. Often empty |
 | `decisions`, `appointments` | Resolutions about the project, of any age |
 
 `cache/report-history/index.json` has one summary row per project. Its `checked` is the day that

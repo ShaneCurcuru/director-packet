@@ -399,11 +399,11 @@ export const RULES = [
     expects: (t) => `Someone became a committer in the ${pastYears(t.yearsWithoutCommitter)}`,
     asks: ["Are new contributors arriving, and is anyone mentoring them?"],
     about: "New committers are a sign that people can find their way into a project.",
-    how: (t) => `Reads the date of the last new committer in the newest report, because there is no public list of those dates. ${plural(t.yearsWithoutCommitter, "year")} ago or more raises the question. If the report does not use the usual wording, the answer is unknown.`,
+    how: (t) => `Reads the date of the last new committer in the newest report, because there is no public list of those dates. ${plural(t.yearsWithoutCommitter, "year")} ago or more raises the question. If the report does not use the usual wording, or the date cannot be right, the answer is unknown.`,
     check(e, t) {
       const [now] = filed(e);
       const last = now?.last_committer_addition;
-      if (!last) return { unknown: "The newest report does not give a date in the usual wording." };
+      if (!last) return { unknown: "The newest report does not give a date in the usual wording, or the date cannot be right." };
       const says = `The ${now.date} report gives ${last.date} as the date the last committer was added.`;
       if (yearsSince(last.date, e.today) < t.yearsWithoutCommitter) return { met: says, sources: [now.source] };
       return { question: "Are new contributors arriving, and is anyone mentoring them?", because: says, sources: [now.source] };

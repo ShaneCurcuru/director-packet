@@ -41,6 +41,13 @@ test("a question comes with its facts, label, date and sources", () => {
   assert.equal(doc.sources.code.commits, undefined);
 });
 
+test("mysteries are listed, and none is an empty list", () => {
+  const odd = { what: "A release date that does not exist", text: "1.0 was released on 2026-06-31.", did: "This date is not used.", date: "2026-07-15", source: "https://x/" };
+  const list = (doc) => build(kim, { today: "2026-12-24", other: { status: "ok", doc } }, settings).mysteries;
+  assert.deepEqual(list({}), []);
+  assert.deepEqual(list({ mysteries: [odd] }), [odd]);
+});
+
 test("files are asked for at the server, and nothing else is", async () => {
   const asked = [];
   const get = fromServer("http://localhost:9000/", (url) => asked.push(url.href));

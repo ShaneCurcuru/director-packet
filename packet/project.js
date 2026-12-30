@@ -18,6 +18,7 @@ import { ask, fullMonths, sumMonths, yearsSince } from "../questions/questions.j
 import { changesCard, checksCard, mailCard, websiteCard } from "./cards.js";
 import { evidenceLine } from "./evidence/evidence.js";
 import { projectHeader, SOURCE_NAMES, sourceList } from "./header.js";
+import { mysteriesCard } from "./mysteries.js";
 import { peopleCard } from "./people-card.js";
 import { housekeeping, questionsHeading, reportsCard, seeReport } from "./sections.js";
 import { settingsNotes } from "./settings-card.js";
@@ -109,7 +110,7 @@ function render(committee, sources, e, settings) {
   const reports = doc?.meetings.filter((m) => m.kind === "report") ?? [];
   const last = reports[0];
   document.title = `${committee.name}: Board packet`;
-  const said = (x) => (last ? x ?? el("span", { class: "soft" }, "Not found in the report's usual place") : el("span", { class: "soft" }, "No report found"));
+  const said = (x) => (last ? x ?? el("span", { class: "soft" }, "Not found in the report's usual place, or not a possible value") : el("span", { class: "soft" }, "No report found"));
   const inReport = (topic) => (last ? seeReport(last, topic) : said());
   const facts = [
     ["State", said(last?.state?.words), "Your judgment"],
@@ -150,7 +151,8 @@ function render(committee, sources, e, settings) {
     part("All checks", () => checksCard(asked.evidence)),
     part("Reports to the Board", () => reportsCard(e)),
     card("What this page leaves out",
-      el("p", {}, "Needs private data: the report for the coming meeting, Director comments, PMC and Director notes, and private lists. Use the Board agenda tool for those.")));
+      el("p", {}, "Needs private data: the report for the coming meeting, Director comments, PMC and Director notes, and private lists. Use the Board agenda tool for those.")),
+    part("Parsing Mysteries", () => mysteriesCard(e)));
 }
 
 const factsTable = (facts, last) => el("div", { class: "scroll", tabIndex: 0, role: "region", ariaLabel: "Reported and public data" }, el("table", {},

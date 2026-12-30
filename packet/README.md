@@ -44,6 +44,9 @@ The web pages, with no build step and no packages. Start them with `python3 pack
 - `passages.js` finds the lines of a report that a "See the report" link opens.
 - `cards.js`, `people-card.js`, `release-card.js`, `settings-card.js` and `sections.js`
   build parts of those pages.
+- `mysteries.js` builds "Parsing Mysteries", the last card: data that cannot be right, and what we
+  did about it. To add to it, a module lists entries under `mysteries` in its data file, as
+  [report-history/](../report-history/README.md) does.
 - `changes.js` works out what is new since the last report. Its `HOW` text explains that
   on the page, so change both together.
 - `code.js` knows which code is behind each check. When the packet has a repository, set
@@ -71,6 +74,7 @@ Node.js, and `packet/serve.py` running:
 | `limitsChanged`, `problems` | Limits that a Director set, and settings that could not be used |
 | `questions` | Each question, with `because`, `sources`, `status`, `asOf` and `partial` |
 | `evidence` | One row for each check, also those that raised nothing. For the labels, see [questions/](../questions/README.md) |
+| `mysteries` | Data that cannot be right, such as a date that does not exist. Not findings about the project |
 
 ## The look
 

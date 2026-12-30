@@ -178,13 +178,15 @@ class Parsing(unittest.TestCase):
 
     def test_new_committer(self):
         r = report(committer="Eve F was added as committer on 2026-08-01")
-        self.assertEqual(R._last_addition(r, "committer"), {"name": "Eve F", "date": "2026-08-01"})
+        self.assertEqual(R._last_addition(r, "committer", "2026-12-16"), {"name": "Eve F", "date": "2026-08-01"})
 
     def test_an_added_name_can_hold_a_hyphen(self):
         text = "- Kim Lee was added to the PMC on 2026-07-01\n- Anne-Marie Roe was added to the PMC on 2026-08-01"
-        self.assertEqual(R._last_addition(text, "pmc"), {"name": "Anne-Marie Roe", "date": "2026-08-01"})
+        self.assertEqual(R._last_addition(text, "pmc", "2026-12-16"), {"name": "Anne-Marie Roe", "date": "2026-08-01"})
         text = "- No new PMC members.\n- Kim Lee-Roe was added as committer on 2026-08-01"
-        self.assertEqual(R._last_addition(text, "committer"), {"name": "Kim Lee-Roe", "date": "2026-08-01"})
+        self.assertEqual(
+            R._last_addition(text, "committer", "2026-12-16"), {"name": "Kim Lee-Roe", "date": "2026-08-01"}
+        )
 
     def test_additions_in_other_wording(self):
         kim = {"name": "Kim Lee", "date": "2026-08-01"}
@@ -195,7 +197,9 @@ class Parsing(unittest.TestCase):
             ("- Pat Roe was added to the PMC on 2026-08-32\n- Kim Lee was added to the PMC on 2026-08-01", ["pmc"]),
         ]:
             for kind in ("committer", "pmc"):
-                self.assertEqual(R._last_addition(text, kind), kim if kind in kinds else None, (text, kind))
+                self.assertEqual(
+                    R._last_addition(text, kind, "2026-12-16"), kim if kind in kinds else None, (text, kind)
+                )
 
     def test_action_on_a_missed_report(self):
         m = R.parse_project(page(("2025-07-16", "No report was submitted.\n\n@Kim: follow up about\nthe Attic")))
@@ -327,6 +331,72 @@ class Facts(unittest.TestCase):
         ]:
             got = R.stated_release(text, "2026-10-21")
             self.assertEqual(got and (got["name"], got["date"]), want, text)
+
+    def test_a_wrong_date_is_not_the_last_addition(self):
+        for day in ("2026-06-31", "2027-06-30"):
+            added = f"- Kim Lee was added to the PMC on {day}\n- Pat Roe was added to the PMC on 2026-06-30"
+            self.assertEqual((R._last_addition(added, "pmc", "2026-07-15") or {}).get("name"), "Pat Roe", day)
+            last = f"No new PMC members. Last addition was Kim Lee on {day}."
+            self.assertIsNone(R._last_addition(last, "pmc", "2026-07-15"), day)
+
+    def test_odd_dates_are_noted(self):
+        for text, want in [
+            ("- 5.19.7 was released on 2026-06-31.", "A release date that does not exist"),  # ActiveMQ, July 2026
+            ("- 2.25.0 released on 2020-23-01", "A release date that does not exist"),  # Camel, March 2020
+            ("We released 1.25 on 2020-11-40.", "A release date that does not exist"),  # Tika, January 2021
+            ("Foo 1.0 was released on June 31, 2026.", "A release date that does not exist"),
+            ("Foo 1.3.9 was released on 2026-07-16.", "A release date later than the report"),  # as Tomcat wrote it
+            ("- Kim was added to the PMC on 2026-06-31", "A joining date that does not exist"),
+            ("- Kim was added as committer on 2062-01-03", "A joining date later than the report"),
+            ("Last addition was Kim Lee on 2026-06-31.", "A joining date that does not exist"),
+            ("FOO 1.0 WAS RELEASED ON SEPT 31, 2025.", "A release date that does not exist"),
+            ("Tomcat Native 1.2.17 was released on Wed Jul 22 2026", "A release date later than the report"),
+            ("Foo 1.0 was released on 2026-07-15.", None),
+            ("FOO 1.0 WAS RELEASED ON SEPT 5, 2025.", None),
+            ("Foo 1.0 was released and 2.0 is planned for 2027-01-01.", None),
+            ("Foo 2.0 was released with support until 2028-12-31.", None),
+            ("Foo 2.0 will be released on 2026-09-31.", None),
+            ("Last addition was Kim Lee; we plan a vote on 2026-08-01.", None),
+            ("Foo 2.0 is planned for 2026-09-31, or 2027-01-01.", None),
+            ("Foo 2.0 will be released on 2027-01-01.", None),
+            ("4.18.0.0 was released on 20th March 2023 -- EOL 1st Oct 2027.", None),
+            ("Traffic: Dec 2012, 7 Feb 2012, 98 Jan 2012, 27", None),
+        ]:
+            got = R.odd_dates("## Membership Data:\n" + text, "2026-07-15", "https://x/")
+            self.assertEqual([m["what"] for m in got], [want] if want else [], text)
+        [m] = R.odd_dates("- 5.19.7 was\n  released on 2026-06-31.\n- 5.19.6 was fine.", "2026-07-15", "https://x/")
+        self.assertEqual(
+            m,
+            {
+                "what": "A release date that does not exist",
+                "text": "5.19.7 was released on 2026-06-31.",
+                "did": "This date is not used.",
+                "date": "2026-07-15",
+                "source": "https://x/",
+            },
+        )
+
+    def test_a_long_quote_still_shows_the_date(self):
+        text = "- " + "word " * 100 + "Foo 1.0 was released on 2026-06-31" + " word" * 100
+        [m] = R.odd_dates(f"{text}\n{text}", "2026-07-15", None)  # said twice, noted once
+        self.assertIn("Foo 1.0 was released on 2026-06-31", m["text"])
+        self.assertLessEqual(len(m["text"]), 310)
+        self.assertTrue(m["text"].startswith("...") and m["text"].endswith("..."))
+
+    def test_the_newest_reports_give_the_mysteries(self):
+        days = ["2025-10-15", "2026-01-21", "2026-04-15", "2026-07-15", "2026-10-21"]
+        meetings = R.parse_project(page(*[(d, report(activity="Foo 1.0 was released on 2025-06-31.")) for d in days]))
+        doc = R.build_output("foo", "Foo", "u", meetings, "ok", TODAY)
+        self.assertEqual([m["date"] for m in doc["mysteries"]], days[:0:-1])
+
+    def test_new_date_rules_reach_stored_reports(self):
+        text = "No new {}. Last addition was Cy D on 2026-06-31.\n"
+        cached = R.parse_project(page(("2026-07-15", text.format("committers") + text.format("PMC members"))))
+        for kind in ("committer", "pmc"):
+            cached["meetings"]["2026-07-15"][f"last_{kind}_addition"] = {"name": "Cy D", "date": "2026-06-31"}
+        doc = R.build_output("foo", "Foo", "u", cached, "ok", TODAY)
+        self.assertIsNone(doc["meetings"][0]["last_committer_addition"])
+        self.assertIsNone(doc["meetings"][0]["last_pmc_addition"])
 
     def test_late_reports(self):
         def kinds(**days):
