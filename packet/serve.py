@@ -24,8 +24,9 @@ A plain web server would do, except for two things:
   - Pages use live files of comdev-metrics from projects.apache.org. A browser would ask for
     several at once, without the wait that every apache.org host is due. So this server
     asks for them, one at a time through asf_access.py, and keeps them in the cache as
-    /cache/metrics/. It asks for each file once every time it is started, and again some
-    minutes after a download that failed. X-Not-Refreshed tells the pages that a copy is old.
+    /cache/metrics/. A page that uses a file makes the server ask for it, but not again until
+    12 hours later, or some minutes after a download that failed. X-Not-Refreshed tells the
+    pages that a copy is old.
 
 Only the packet's own pages on this computer get an answer. A website that is open in the same
 browser does not, whatever name it uses for this computer. Of the disk, only the folders that
@@ -54,6 +55,7 @@ METRICS = "https://projects.apache.org/metrics/data/"
 HOST = urlsplit(METRICS).netloc
 FILES = re.compile(r"_cache/(?:committees|releases)\.json|[a-z0-9-]+(?:_git)?\.json")
 RETRY = 300  # seconds before a failed download is tried again
+CURRENT = 12 * 3600  # seconds that a copy counts as current
 FIRST = ("_cache/committees.json", "_cache/releases.json")  # every page needs these
 USER_AGENT = "asf-director-packet/0.1"
 COLLECTED = {"report-history", "roster-changes", "list-activity", "release-checks", "site-links", "code-reviews"}
@@ -63,18 +65,18 @@ HOSTS = {"localhost", "127.0.0.1"}
 
 
 class Metrics:
-    """Copies of the comdev-metrics files, each downloaded once in the life of this object."""
+    """Copies of the comdev-metrics files. Each is asked for again when it is needed after CURRENT."""
 
-    def __init__(self, folder: Path, access: Access, clock=time.monotonic):
-        self.folder, self.access, self.clock = folder, access, clock
-        self.asked = {}  # file name -> None, or why there will be no new copy
+    def __init__(self, folder: Path, access: Access, clock=time.time):
+        self.folder, self.access, self.clock = folder, access, clock  # a clock that goes on while the computer sleeps
+        self.asked = {}  # file name -> (when, None or why there is no such file)
         self.failed = {}  # file name, or HOST for all files -> (why, when to try again)
         self.turn = threading.Lock()  # Access takes one request at a time
 
     def refresh(self, name: str) -> str | None:
         """Bring the copy up to date. Returns why that failed. An older copy then stays in use."""
-        if name in self.asked:
-            return self.asked[name]
+        if self._current(name):
+            return self.asked[name][1]
         why, again = self._failure(name)
         if self.clock() < again:
             return why
@@ -82,6 +84,9 @@ class Metrics:
             threading.Thread(target=self._try, args=(name,), daemon=True).start()
             return why
         return self._try(name)
+
+    def _current(self, name: str) -> bool:
+        return name in self.asked and self.clock() - self.asked[name][0] < CURRENT
 
     def _failure(self, name: str) -> tuple[str | None, float]:
         """Why the last download failed, of this file or of any if the host did not answer, and when to try again."""
@@ -91,15 +96,17 @@ class Metrics:
     def _try(self, name: str) -> str | None:
         with self.turn:
             why, again = self._failure(name)
-            if name in self.asked or self.clock() < again:  # another request was first
-                return self.asked.get(name, why)
+            if self._current(name):  # another request was first
+                return self.asked[name][1]
+            if self.clock() < again:
+                return why
             self._forget_failures()
             try:
                 self._download(name)
             except (OSError, ValueError, HTTPException) as e:
                 why = f"HTTP {e.code}" if isinstance(e, HTTPError) else str(e)
                 if why == "HTTP 404" and name.endswith("_git.json"):  # normal for a project without repositories
-                    self.asked[name] = why
+                    self.asked[name] = (self.clock(), why)
                     return why
                 print(f"{METRICS}{name}: {why}", file=sys.stderr)
                 busy = self.access.ready.get(HOST, 0.0) - self.access.clock()  # as long as the host asked for
@@ -107,7 +114,8 @@ class Metrics:
                 self.failed[name if one_file else HOST] = (why, self.clock() + max(RETRY, busy))
                 return why
             self.failed.pop(HOST, None)
-            self.asked[name] = None
+            self.failed.pop(name, None)
+            self.asked[name] = (self.clock(), None)
             return None
 
     def _forget_failures(self) -> None:

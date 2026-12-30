@@ -37,8 +37,8 @@ Then open <http://localhost:8000/packet/>, choose a meeting, and pick a project.
 "Scanning questions" page explains every check and links to its code.
 
 `serve.py` reads rosters, releases, and mailing list and code metrics from
-projects.apache.org as the pages need them, once each time you start it. The first pages take
-some seconds, because it waits between requests. It tries a failed download again after five
+projects.apache.org as the pages need them, and again after 12 hours. The first
+pages take some seconds, because it waits between requests. It tries a failed download again after five
 minutes, and marks an older copy as incomplete. The rest comes from the collectors below.
 The top of each project page shows which sources could be read (✓), are incomplete or still
 being read (?), or could not be read (✗). A check without its data says "Unknown".
