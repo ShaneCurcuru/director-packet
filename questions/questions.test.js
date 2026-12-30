@@ -332,3 +332,32 @@ test("a release gap counts as long only if it was long when the dates were colle
   assert.equal(labelOn("release-gap", "2027-07-01", checks("2026-12-26")), "unknown");
   assert.equal(labelOn("release-gap", "2027-07-01", checks("2027-07-01")), "not-met");
 });
+
+test("a number in a project's name is not taken for the version", () => {
+  const compare = (name, date, all) => compareRelease(
+    { date: "2026-10-21", text: `${name} was released`, stated_release: { name, date } }, { all }).kind;
+  for (const n of ["Log4j", "PLC4X", "Axis2", "DataSketches Java17"]) {
+    const all = [{ name: `${n} 2.25.0`, date: "2025-06-01" }, { name: `${n} 2.26.0`, date: "2026-08-01" }];
+    assert.equal(compare(`${n} 2.25.0`, "2025-06-01", all), "older", n);
+    assert.equal(compare(`${n} 9.9.9`, "2026-10-01", all), "unlisted", n);
+    assert.equal(compare(`${n} 2.26.0`, "2026-07-20", all), "agree", n);
+  }
+});
+
+test("versions are read with a v, without dots, and next to the name", () => {
+  const listed = (stated, catalog) => compareRelease(
+    { date: "2026-10-21", text: "", stated_release: { name: stated, date: "2026-09-01" } },
+    { all: [{ name: catalog, date: "2026-07-15" }] }).kind;
+  assert.equal(listed("Solr Operator 0.10.0", "Solr Operator v0.10.0"), "agree");
+  assert.equal(listed("Shared Resources 7", "Maven Shared Resources 7"), "agree");
+  assert.equal(listed("xslt3.0", "XSLT 3.0"), "agree");
+  assert.equal(listed("Solr Operator 0.10.0", "Solr Operator v0.9.0"), "unlisted");
+});
+
+test("a longer version in the report does not count as the newer release", () => {
+  const all = [{ name: "Foo 1.1.0", date: "2025-06-01" }, { name: "Foo 1.2", date: "2026-08-01" }];
+  const kind = (text) => compareRelease({ date: "2026-10-21", text, stated_release: { name: "Foo 1.1.0", date: "2025-06-01" } }, { all }).kind;
+  assert.equal(kind("It needs Java 11.2."), "older");
+  assert.equal(kind("We plan 1.2.3."), "older");
+  assert.equal(kind("We also shipped Foo v1.2."), "agree");
+});

@@ -108,7 +108,15 @@ const agoInYears = (years) => (years < 1 ? "less than a year ago" : `${Math.floo
 const usable = (x) => Boolean(x) && x.status !== "missing";
 const NO_REPORT = { unknown: "No published report was found." };
 
-const version = (name) => name.match(/\d+(?:\.\d+)*(?:[-.]?(?:alpha|beta|rc|m)[-.]?\d*)?/i)?.[0].toLowerCase();
+/** Best first: the 4 in "Log4j 2.25.0" and in "PLC4X 0.12.0" is part of the name, not the version. */
+const VERSIONS = [
+  String.raw`(?<![\w.])v?(\d+(?:\.\d+)+STAGE)`, String.raw`(\d+(?:\.\d+)+STAGE)`,
+  String.raw`(?<![\w.])v?(\d+STAGE)`, String.raw`(\d+STAGE)`,
+].map((p) => new RegExp(p.replace("STAGE", String.raw`(?:[-.]?(?:alpha|beta|rc|m)[-.]?\d*)?`), "i"));
+const version = (name) => VERSIONS.map((p) => name.match(p)?.[1]).find(Boolean)?.toLowerCase();
+
+/** Whether a text names this version, and not only a longer one that holds it: "11.2" and "1.2.3" are not "1.2". */
+const names = (text, v) => new RegExp(`(?<!\\d|\\d\\.)${v.replaceAll(".", "\\.")}(?!\\d|\\.\\d)`, "i").test(text);
 
 /**
  * Compare the newest release a report names with the release catalog.
@@ -127,7 +135,7 @@ export function compareRelease(report, releases, t = THRESHOLDS) {
   if (catalog && days(stated.date, catalog.date) > t.releaseGapDays) {
     // The report may name the newer one without a date this tool can read.
     const newer = version(catalog.name);
-    const named = newer && report.text.toLowerCase().includes(newer);
+    const named = newer && names(report.text, newer);
     return { kind: named ? "agree" : "older", stated, catalog };
   }
   const listed = releases.all.some((r) => version(r.name) === v || Math.abs(days(r.date, stated.date)) <= t.releaseSlackDays);
