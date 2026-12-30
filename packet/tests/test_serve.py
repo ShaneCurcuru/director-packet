@@ -24,6 +24,7 @@ import urllib.request
 from email.message import Message
 from functools import partial
 from pathlib import Path
+from unittest import mock
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -247,6 +248,20 @@ class Serve(unittest.TestCase):
         for path in ("/cache/metrics/x.html", "/cache/metrics/_cache/other.json", "/cache/metrics/a/b.json"):
             self.assertEqual(self.code(path), 404)
         self.assertEqual(self.asked, [])
+
+
+class Start(unittest.TestCase):
+    def test_only_this_computer_can_reach_the_server(self):
+        server = mock.MagicMock()
+        server.return_value.serve_forever.side_effect = KeyboardInterrupt
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(S, "ThreadingHTTPServer", server),
+            mock.patch.object(S, "Metrics"),  # no network
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(S.main(["--port", "8123", "--cache-dir", folder]), 0)
+        self.assertEqual(server.call_args.args[0], ("127.0.0.1", 8123))
 
 
 if __name__ == "__main__":
