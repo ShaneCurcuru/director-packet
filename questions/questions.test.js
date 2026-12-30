@@ -78,6 +78,24 @@ test("missing evidence skips a rule and never reads as zero", () => {
   assert.deepEqual(ask({ today }).questions, []);
 });
 
+test("the numbers that the report template fills in do not name three PMC members", () => {
+  const e = healthy();
+  const text = `## Project Status:
+Current project status: Dormant
+
+## Membership Data:
+Apache Foo was founded 2023-07-16 (3 years ago)
+There are currently 54 committers and 22 PMC members in this project.
+The Committer-to-PMC ratio is roughly 7:3.
+
+## Community Health:
+`;
+  e.reports.doc.meetings = [filed("2026-10-21", "Dormant", "dormant", { text })];
+  assert.ok(ids(e).includes("dormant-oversight"));
+  e.reports.doc.meetings[0].text += "At least three PMC members remain available.";
+  assert.ok(!ids(e).includes("dormant-oversight"));
+});
+
 test("Board follow-ups are open until their status says otherwise", () => {
   const row = (follow_ups, actions = []) => ask(healthy({ reports: { status: "ok", doc: { decisions: [], follow_ups,
     meetings: [filed("2026-09-16", "Ongoing", "ongoing", { actions })] } } })).evidence.find((r) => r.id === "board-action");
