@@ -89,6 +89,23 @@ class Parsing(unittest.TestCase):
         r = report(committer="Eve F was added as committer on 2026-08-01")
         self.assertEqual(R._last_addition(r, "committer"), {"name": "Eve F", "date": "2026-08-01"})
 
+    def test_an_added_name_can_hold_a_hyphen(self):
+        text = "- Kim Lee was added to the PMC on 2026-07-01\n- Anne-Marie Roe was added to the PMC on 2026-08-01"
+        self.assertEqual(R._last_addition(text, "pmc"), {"name": "Anne-Marie Roe", "date": "2026-08-01"})
+        text = "- No new PMC members.\n- Kim Lee-Roe was added as committer on 2026-08-01"
+        self.assertEqual(R._last_addition(text, "committer"), {"name": "Kim Lee-Roe", "date": "2026-08-01"})
+
+    def test_additions_in_other_wording(self):
+        kim = {"name": "Kim Lee", "date": "2026-08-01"}
+        for text, kinds in [
+            ("* Kim Lee was added as committer on 2026-08-01.", ["committer"]),
+            ("- Kim Lee was added as a committer on 2026-08-01", ["committer"]),
+            ("- Kim Lee was added to the PMC and as a committer on 2026-08-01", ["committer", "pmc"]),
+            ("- Pat Roe was added to the PMC on 2026-08-32\n- Kim Lee was added to the PMC on 2026-08-01", ["pmc"]),
+        ]:
+            for kind in ("committer", "pmc"):
+                self.assertEqual(R._last_addition(text, kind), kim if kind in kinds else None, (text, kind))
+
     def test_action_on_a_missed_report(self):
         m = R.parse_project(page(("2025-07-16", "No report was submitted.\n\n@Kim: follow up about\nthe Attic")))
         self.assertEqual(m["meetings"]["2025-07-16"]["actions"], ["@Kim: follow up about the Attic"])
