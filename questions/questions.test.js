@@ -135,6 +135,37 @@ test("a fact the report does not give is unknown, not met", () => {
   assert.equal(label(e, "board-issue"), "unknown");
 });
 
+/** List mail with `usual` messages in each of nine months, then `now` in each of three. */
+const mailLevels = (usual, now) => Object.fromEntries([...fullMonths(today, 9, 3).map((m) => [m, usual]), ...fullMonths(today).map((m) => [m, now])]);
+const byPeople = (months) => activity({ by_month: Object.fromEntries(Object.entries(months).map(([m, n]) => [m, { people: n, automated: 500 }])) });
+
+test("a list that loses most of its mail raises a question before it is quiet", () => {
+  const raised = (usual, now) => ids(healthy({ activity: byPeople(mailLevels(usual, now)) }));
+  assert.deepEqual(raised(67, 7), ["mail-drop"]);
+  assert.deepEqual(raised(100, 30), ["mail-drop"]);
+  assert.deepEqual(raised(100, 31), []);
+  assert.deepEqual(raised(7, 100), []);
+});
+
+test("a drop is not judged on little mail, and leaves a quiet list to its own question", () => {
+  assert.equal(label(healthy({ activity: byPeople(mailLevels(9, 2)) }), "mail-drop"), "unknown");
+  const quiet = healthy({ activity: byPeople(mailLevels(100, 1)) });
+  assert.deepEqual(ids(quiet), ["quiet-dev-list"]);
+  assert.equal(label(quiet, "mail-drop"), undefined);
+});
+
+test("a drop needs the last three months to be collected", () => {
+  const e = healthy({ activity: byPeople(mailLevels(100, 0)) });
+  e.activity.doc.checked = "2026-11-20";
+  assert.equal(label(e, "mail-drop"), "unknown");
+});
+
+test("a drop is not judged by the metrics, which count tools too", () => {
+  const e = healthy({ lists: { status: "ok", source: "https://x/", lists: [{ list_name: "dev", active_months: mailLevels(67, 7) }] } });
+  assert.deepEqual(ids(e), []);
+  assert.equal(label(e, "mail-drop"), "unknown");
+});
+
 test("the date is that of the oldest source used", () => {
   const e = healthy();
   e.reports.asOf = "2026-10-21";

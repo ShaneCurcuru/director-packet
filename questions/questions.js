@@ -54,6 +54,8 @@ export const LIMITS = {
   releaseGapDays: { value: 60, min: 2, max: 730, means: "Days that the release in the report may trail the release catalog" },
   releaseSlackDays: { value: 31, min: 2, max: 180, means: "Days apart that the report and the catalog may date the same release" },
   quietDevMessages: { value: 5, min: 2, max: 1000, means: "Messages to the development list in three months that still count as quiet" },
+  mailDrop: { value: 0.7, min: 0.3, max: 0.99, part: true, means: "How far list mail fell below its usual level: 0.7 is 70%" },
+  mailDropMessages: { value: 30, min: 5, max: 10000, means: "Usual list messages in three months needed to judge a drop" },
   unansweredShare: { value: 0.5, min: 0.05, max: 1, part: true, means: "Share of user list threads without a reply: 0.5 is half" },
   unansweredThreads: { value: 10, min: 2, max: 1000, means: "User list threads in three months needed to judge replies" },
   concentrationCommits: { value: 20, min: 2, max: 10000, means: "Commits in 12 months needed to judge how many people make them" },
@@ -551,6 +553,26 @@ export const RULES = [
         : "The metrics show no discussion list with mail in the past 12 months.";
       return dev.length && n > t.quietDevMessages
         ? { met: because, sources: [e.lists.source] } : { question, because, sources: [e.lists.source] };
+    },
+  },
+  {
+    id: "mail-drop", area: "Mailing lists", needs: ["activity"],
+    expects: "List mail has not dropped far below its usual level",
+    asks: ["What is behind the drop in list mail?"],
+    about: "A list can lose most of its mail and still not look quiet. The discussion may have moved somewhere else, or people may have left.",
+    how: (t) => `Compares the messages written by people on the public discussion lists in the last three full months with the average for three months over the nine months before. A drop of ${Math.round(t.mailDrop * 100)}% or more raises the question. If the usual level is below ${t.mailDropMessages} messages, the answer is unknown. With ${t.quietDevMessages} messages or fewer, the question about a quiet list takes over. It does not use the metrics when list mail was not collected, because those count automated mail too, and a tool that moved to another list looks like a drop.`,
+    check(e, t) {
+      const months = fullMonths(e.today), before = fullMonths(e.today, 9, 3);
+      const { by_month: by, source, checked } = e.activity.doc;
+      if (!holds(checked, months)) return { unknown: `List mail was collected on ${checked}, before ${months.at(-1)} was over. Run list-activity again.` };
+      const sum = (span) => span.reduce((a, m) => a + (by[m]?.people ?? 0), 0);
+      const now = sum(months), usual = sum(before) / 3, sources = [source];
+      if (now <= t.quietDevMessages) return null;
+      const because = `The public discussion lists had ${plural(now, "message")} written by people from ${months[0]} to ${months.at(-1)}. `
+        + `The average for three months was ${Math.round(usual)} from ${before[0]} to ${before.at(-1)}.`;
+      if (usual < t.mailDropMessages) return { unknown: `${because} That is too few to judge a drop.` };
+      if (now > usual * (1 - t.mailDrop)) return { met: because, sources };
+      return { question: "What is behind the drop in list mail?", because, sources };
     },
   },
   {

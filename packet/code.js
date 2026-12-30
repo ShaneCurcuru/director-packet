@@ -60,6 +60,7 @@ const DETAILS = {
   "release-files": [{ file: CHECKS, name: "files_part" }, { file: CHECKS, name: "check_release" }],
   "release-gap": [{ file: CHECKS, name: "cadence" }],
   "quiet-dev-list": [{ file: MAIL, name: "classify" }],
+  "mail-drop": [{ file: MAIL, name: "classify" }],
   "future-threads": [{ file: MAIL, name: "find_threads" }, { file: "list-activity/topics.toml" }],
   "website-links": [{ file: "site-links/links.toml" }],
 };
