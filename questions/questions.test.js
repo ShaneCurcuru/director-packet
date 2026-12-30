@@ -78,6 +78,21 @@ test("missing evidence skips a rule and never reads as zero", () => {
   assert.deepEqual(ask({ today }).questions, []);
 });
 
+test("Board follow-ups are open until their status says otherwise", () => {
+  const row = (follow_ups, actions = []) => ask(healthy({ reports: { status: "ok", doc: { decisions: [], follow_ups,
+    meetings: [filed("2026-09-16", "Ongoing", "ongoing", { actions })] } } })).evidence.find((r) => r.id === "board-action");
+  const item = (status, report = "2026-09-16") => ({ owner: "Kim Lee", text: "pursue roll call", report, status, minutes: "2026-10-21", source: "m" });
+  assert.equal(row([]).status, "met");
+  const done = row([item("Completed. email sent / PMC responded")]);
+  assert.equal(done.status, "met");
+  assert.match(done.found, /^Finished: 2026-09-16: Kim Lee: pursue roll call\. Status in the 2026-10-21 minutes: Completed/);
+  assert.match(row([item("")]).found, /No status in the 2026-10-21 minutes/);
+  assert.equal(row([item("email sent, no answer yet")]).status, "person");
+  assert.equal(row([item("Done.")], ["@Kim: pursue roll call"]).status, "met"); // the same item, listed twice
+  assert.equal(row(undefined, ["@Kim: pursue roll call"]).status, "person"); // collected before follow-ups were read
+  assert.equal(row([item("", "2025-01-15")]).status, "met"); // too old
+});
+
 test("degraded evidence is marked", () => {
   const e = healthy({ releases: { status: "degraded", last: null } });
   assert.deepEqual(ask(e).questions.map((q) => [q.id, q.partial]), [["no-release", true]]);

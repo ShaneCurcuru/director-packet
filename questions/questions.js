@@ -288,19 +288,28 @@ export const RULES = [
   },
   {
     id: "board-action", area: "Past Board action", needs: ["reports"],
-    expects: "No Board follow-ups are on record",
+    expects: "No Board follow-ups are open",
     asks: ["Were these follow-ups finished?"],
-    about: "The Board sometimes asks a Director to follow up with a PMC. The minutes record the request, but seldom the result.",
-    how: (t) => `Lists the follow-ups that the minutes record under this project's reports in the past ${plural(t.actionMonths, "month")}. Any one raises the question.`,
+    about: "The Board sometimes asks a Director to follow up with a PMC. Look at what came out of it before you ask the PMC the same thing again.",
+    how: (t) => `Reads the outstanding action items in the minutes of the past year, and the follow-ups that the minutes record under this project's reports in the past ${plural(t.actionMonths, "month")}. Any one raises the question, unless its status says that it is done. Many are finished without a word in the minutes.`,
     check(e, t) {
+      const { meetings, follow_ups } = e.reports.doc;
       const since = daysAgo(e.today, t.actionMonths);
-      const acts = e.reports.doc.meetings.filter((m) => m.date >= since && m.actions.length);
-      if (!acts.length) return { met: `None in the minutes of the past ${plural(t.actionMonths, "month")}.` };
+      const items = (follow_ups ?? []).filter((f) => f.report >= since);
+      // The next minutes list what was agreed at a meeting. Until then, the note under the report is all there is.
+      const listed = new Set(items.map((f) => f.report));
+      const notes = meetings.filter((m) => m.date >= since && m.actions.length && !listed.has(m.date));
+      const done = items.filter((f) => /^(?:completed?|done|closed|can be closed|finished|resolved)\b/i.test(f.status));
+      const open = items.filter((f) => !done.includes(f));
+      const say = (f) => `${f.report}: ${f.owner}: ${f.text.replace(/[.?!]?$/, (end) => end || ".")} ${f.status ? `Status in the ${f.minutes} minutes: ${f.status}` : `No status in the ${f.minutes} minutes.`}`;
+      const finished = done.length ? `Finished: ${done.map(say).join(" ")}` : "";
+      const sources = [...new Set([...items, ...notes].map((x) => x.source))];
+      if (!open.length && !notes.length) return { met: finished || `None in the minutes of the past ${plural(t.actionMonths, "month")}.`, sources };
       return {
         person: true,
         question: "Were these follow-ups finished?",
-        because: acts.flatMap((m) => m.actions.map((a) => `${m.date}: ${a}`)).join(" "),
-        sources: acts.map((m) => m.source),
+        because: [...open.map(say), ...notes.flatMap((m) => m.actions.map((a) => `${m.date}: ${a}`)), finished].filter(Boolean).join(" "),
+        sources,
       };
     },
   },

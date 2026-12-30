@@ -55,6 +55,69 @@ ENTRY = {"name": "Foo", "href": "Foo.html"}
 TODAY = date(2026, 12, 24)
 
 
+class FollowUps(unittest.TestCase):
+    MINUTES = """<pre> 1. Call to order
+10. Review Outstanding Action Items
+
+    * Kim Lee: Follow up with the Foo PMC. The 2.0 vote
+               had two binding +1s.
+          [ Foo 2026-09-16 (created by Ann Neill) ]
+          Status: Completed. email sent /
+                  PMC responded
+                  * https://lists.apache.org/thread/x
+
+    * Jos&eacute; Ray: pursue roll call
+          [ HTTP Server 2026-04-15 ]
+          Status:
+
+11. Unfinished Business
+</pre>"""
+
+    def test_follow_ups_in_the_minutes(self):
+        got = R.parse_follow_ups(self.MINUTES)
+        self.assertEqual(
+            [(f["project"], f["owner"], f["report"]) for f in got],
+            [("foo", "Kim Lee", "2026-09-16"), ("httpd", "José Ray", "2026-04-15")],
+        )
+        self.assertEqual(got[0]["text"], "Follow up with the Foo PMC. The 2.0 vote had two binding +1s.")
+        self.assertEqual(got[0]["status"], "Completed. email sent / PMC responded * https://lists.apache.org/thread/x")
+        self.assertEqual(got[1]["status"], "")
+        self.assertEqual(R.parse_follow_ups("<pre>nothing</pre>"), [])
+
+    def test_the_newest_minutes_give_the_status(self):
+        item = {"project": "foo", "owner": "Kim", "text": "roll call", "report": "2026-08-19"}
+        minutes = {
+            "2026-10-21": {"source": "oct", "items": [{**item, "status": "Done"}]},
+            "2026-09-16": {
+                "source": "sep",
+                "items": [{**item, "status": ""}, {**item, "project": "bar", "status": ""}],
+            },
+        }
+        got = R.follow_ups("foo", minutes, "2026-01-01")
+        self.assertEqual([(f["status"], f["minutes"], f["source"]) for f in got], [("Done", "2026-10-21", "oct")])
+
+    def test_minutes_are_read_once_and_a_failure_is_not_an_empty_list(self):
+        asked = []
+
+        def fetch(url):
+            asked.append(url)
+            if "2026_10" in url:
+                raise OSError("busy")
+            return 200, self.MINUTES, None
+
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder)
+            met = {
+                d: {"source": f"https://x/board_minutes_{d.replace('-', '_')}.html#a"}
+                for d in ("2026-09-16", "2026-10-21")
+            }
+            R.write_json(data / "_cache" / "foo.json", {"meetings": met})
+            for _ in range(2):
+                minutes, complete = R.read_minutes(data, fetch, date(2026, 12, 30))
+                self.assertEqual((list(minutes or {}), complete), (["2026-09-16"], False))
+            self.assertEqual([u[-15:-5] for u in asked], ["2026_09_16", "2026_10_21", "2026_10_21"])
+
+
 class Parsing(unittest.TestCase):
     def test_missing_and_filed(self):
         m = R.parse_project(page(("2026-10-21", "No report was submitted."), ("2026-09-16", report())))["meetings"]
