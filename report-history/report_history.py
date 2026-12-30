@@ -224,10 +224,12 @@ def _last_addition(text: str, kind: str, meeting: str) -> dict | None:
     """Reads the Reporter tool's standard sentences about additions. A wrong date is not used: see odd_dates()."""
     flat = " ".join(text.split())
     label = "PMC members?" if kind == "pmc" else "committers?"
-    none_new = re.search(rf"No new {label}\. Last addition was (.+?) on (\d{{4}}-\d\d-\d\d)", flat, re.I)
+    # The name is optional, and must not run on to a date further down the report.
+    name = r"((?:(?! #+ |\. [-*\u2022] |\d{4}-\d\d).)+?)"
+    none_new = re.search(rf"No new {label}\. Last addition was (?:{name} )?on (\d{{4}}-\d\d-\d\d)", flat, re.I)
     if none_new:
         right = _is_date(none_new[2]) and none_new[2] <= meeting
-        return {"name": none_new[1], "date": none_new[2]} if right else None
+        return {"name": none_new[1] or "Name not given", "date": none_new[2]} if right else None
     role = r"to the PMC(?: and as (?:a )?committer)?" if kind == "pmc" else r"(?:to the PMC and )?as (?:a )?committer"
     # A name can hold a hyphen, but not the " - " or " * " that starts the next item.
     item = r"(?:^| )[-*\u2022] ((?:(?! [-*\u2022] ).){2,80}?)"
