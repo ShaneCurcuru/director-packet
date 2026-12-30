@@ -476,7 +476,8 @@ def build_output(pid: str, name: str, page_url: str | None, cache: dict, problem
     minutes, roster = cache.get("minutes"), cache.get("roster")
     base = {"schema": SCHEMA, "module": "roster-changes", "project": pid, "name": name}
     if not minutes and not roster:
-        return {**base, "status": "missing", "detail": "; ".join(problems) or "nothing has been collected"}
+        detail = "; ".join(problems) or "nothing has been collected"
+        return {**base, "status": "missing", "detail": detail, "failed": bool(problems)}
     page_url = page_url or MINUTES
     if minutes:
         chair = chair_history(minutes, page_url)

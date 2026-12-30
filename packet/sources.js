@@ -47,6 +47,8 @@ const SITE_LINKS_SCHEMA = 1;
 const NO_RELEASES = ["incubator", "attic"];
 
 const missing = (detail) => ({ status: "missing", detail });
+/** Missing because something went wrong, not because there is nothing to have. */
+const failed = (detail) => ({ ...missing(detail), failed: true });
 
 /** When the server last changed a file, for sources that carry no date of their own. */
 const changed = {};
@@ -67,10 +69,10 @@ async function moduleFile(url, schema, notCollected) {
   try {
     doc = await json(url);
   } catch (e) {
-    return missing(e.message === "HTTP 404" && notCollected ? notCollected : e.message);
+    return e.message === "HTTP 404" && notCollected ? missing(notCollected) : failed(e.message);
   }
   if (doc.schema !== schema) throw new Error(`unknown schema ${doc.schema}`);
-  return doc.status === "missing" ? missing(doc.detail) : { status: doc.status, doc, asOf: doc.checked };
+  return doc.status === "missing" ? (doc.failed ? failed : missing)(doc.detail) : { status: doc.status, doc, asOf: doc.checked };
 }
 
 /** Run a reader. Any failure becomes status "missing", with the reason. */
@@ -78,7 +80,7 @@ async function attempt(read) {
   try {
     return await read();
   } catch (e) {
-    return missing(e.message);
+    return failed(e.message);
   }
 }
 
@@ -115,9 +117,10 @@ export function readReleases(all, id) {
 
 /** comdev-metrics uses "n/a" when there is nothing to collect, and older files have no status. */
 const metricsStatus = (doc) => (doc.source_status?.status === "ok" ? "ok" : "degraded");
+const metricsDetail = ({ source_status: s }) => (["ok", "n/a", undefined].includes(s?.status) ? null : `comdev-metrics marks it as ${s.status}`);
 
 export const readLists = (doc, id) => ({
-  status: metricsStatus(doc), lists: doc.active_lists ?? [], domain: doc.domain,
+  status: metricsStatus(doc), detail: metricsDetail(doc), lists: doc.active_lists ?? [], domain: doc.domain,
   source: SOURCES.metricsPage + id,
 });
 
@@ -125,7 +128,7 @@ export function readCode(doc, id) {
   if (doc.source_status?.status === "n/a") return missing("no repositories in the metrics");
   const c = doc.community?.contributors;
   return {
-    status: metricsStatus(doc), vcs: doc.vcs,
+    status: metricsStatus(doc), detail: metricsDetail(doc), vcs: doc.vcs,
     commits: (doc.totals?.commits ?? 0) - (doc.totals?.bot_commits ?? 0),
     botCommits: doc.totals?.bot_commits ?? 0, committers: doc.totals?.committers ?? 0,
     prsOpened: doc.totals?.prs_opened, prsMerged: doc.totals?.prs_merged,
@@ -138,7 +141,7 @@ const metricsDate = (name) => changed[`${SOURCES.metrics}${name}`] ?? null;
 
 const readers = (id) => ({
   async reports() {
-    const got = await moduleFile(`${SOURCES.reportHistory}${id}.json`, REPORT_HISTORY_SCHEMA);
+    const got = await moduleFile(`${SOURCES.reportHistory}${id}.json`, REPORT_HISTORY_SCHEMA, "Board reports have not been collected for this project");
     // The minutes are only as new as the last meeting in them.
     return got.doc ? { ...got, asOf: got.doc.covers.to } : got;
   },
@@ -148,7 +151,14 @@ const readers = (id) => ({
   },
   releases: async () => ({ ...readReleases(await loadReleases(), id), asOf: metricsDate("_cache/releases.json") }),
   lists: async () => ({ ...readLists(await json(`${SOURCES.metrics}${id}.json`), id), asOf: metricsDate(`${id}.json`) }),
-  code: async () => ({ ...readCode(await json(`${SOURCES.metrics}${id}_git.json`), id), asOf: metricsDate(`${id}_git.json`) }),
+  async code() {
+    try {
+      return { ...readCode(await json(`${SOURCES.metrics}${id}_git.json`), id), asOf: metricsDate(`${id}_git.json`) };
+    } catch (e) {
+      if (e.message !== "HTTP 404") throw e;
+      return missing("no repositories in the metrics"); // normal for a project without them
+    }
+  },
   activity: () => moduleFile(`${SOURCES.listActivity}${id}.json`, LIST_ACTIVITY_SCHEMA, "list mail has not been collected for this project"),
   reviews: () => moduleFile(`${SOURCES.codeReviews}${id}.json`, CODE_REVIEWS_SCHEMA, "reviews have not been collected for this project"),
   people: () => moduleFile(`${SOURCES.rosterChanges}${id}.json`, ROSTER_CHANGES_SCHEMA, "chair and roster changes have not been collected for this project"),

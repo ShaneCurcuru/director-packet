@@ -60,6 +60,7 @@ notice. That is text, not a link, so it is not checked here.
 | `schema` | Format version. Readers must refuse a version they do not know |
 | `status` | `ok`; `degraded` when the scan is old or part of the homepage could not be read; `missing` when Whimsy did not scan the site or could not read it |
 | `detail` | Why the status is not `ok` |
+| `failed` | `true` when the status is `missing` because something went wrong. The page then says so under "Parsing Mysteries" |
 | `checked`, `covers` | The date of the scan |
 | `homepage_read` | The day this module read the homepage, or `null` if it had no need to or could not |
 | `site`, `source`, `policy` | The homepage, Whimsy's page about it, and the policy |

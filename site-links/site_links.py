@@ -410,7 +410,8 @@ def build(pid: str, name: str, scan: dict, problem: str | None, pages: dict, fet
         return {**doc, "status": "missing", "detail": "this project is not in the scan"}
     doc["site"] = site["uri"]
     if site["errors"]:
-        return {**doc, "status": "missing", "detail": f"Whimsy could not read the site: {'; '.join(site['errors'])}"}
+        why = f"Whimsy could not read the site: {'; '.join(site['errors'])}"
+        return {**doc, "status": "missing", "detail": why, "failed": True}
     page, trouble = look(site, pages, pid, fetch, render, today) if needs_look(site) else (None, None)
     links = judge(site, page)
     notes = [n for n in (problem, trouble) if n]

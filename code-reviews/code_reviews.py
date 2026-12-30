@@ -212,7 +212,7 @@ def update_project(pid: str, data_dir: Path, get, ask, today: date) -> dict | No
     cache = read_json(cache_path)
     if not cache or cache.get("parser") != PARSER:
         cache = {"parser": PARSER, "months": {}}
-    status, metrics = "ok", None
+    status, detail, metrics = "ok", None, None
     try:
         metrics = get(f"{METRICS}{pid}_git.json")
         if metrics.get("vcs") != "github":
@@ -235,15 +235,18 @@ def update_project(pid: str, data_dir: Path, get, ask, today: date) -> dict | No
         return doc
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
         print(f"  {pid}: {e}", file=sys.stderr)
-        status = "degraded"
+        late = isinstance(e, subprocess.TimeoutExpired)  # its own text is the whole query
+        why = f"no answer from GitHub in {e.timeout:g} seconds" if late else str(e)[:200]
+        status, detail = "degraded", f"not all reviews could be read ({why})"
     write_json(cache_path, cache)
     if not cache.get("checked"):
         return None
     repos = cache["repos"][:MAX_REPOS]
     doc = build_output(pid, cache["org"], cache, repos, len(cache["repos"]) - len(repos), status, today)
+    doc["detail"] = detail
     if doc["read"] < doc["merged"]:
         doc["status"] = "degraded"
-        doc["detail"] = f"read {doc['read']} of {doc['merged']} merged pull requests"
+        doc["detail"] = f"{detail + '; ' if detail else ''}read {doc['read']} of {doc['merged']} merged pull requests"
     write_json(data_dir / f"{pid}.json", doc)
     return doc
 

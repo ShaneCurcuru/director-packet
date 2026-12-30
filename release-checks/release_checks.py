@@ -593,7 +593,7 @@ def read_in_full(
 
 
 def votes_part(cache: dict, pid: str, released: list[tuple], catalog_date: date | None, fetch, today: date) -> dict:
-    old, status = cache.get("votes"), "ok"
+    old, status, detail = cache.get("votes"), "ok", None
     start = today - timedelta(days=VOTE_DAYS)
     try:
         since = max(start, day(old["checked"]) - timedelta(days=OVERLAP_DAYS)) if old else start
@@ -604,11 +604,12 @@ def votes_part(cache: dict, pid: str, released: list[tuple], catalog_date: date 
         read_in_full(mails, pid, released, today, catalog_date, fetch)
     except (OSError, ValueError) as e:
         print(f"  {pid} votes: {e}", file=sys.stderr)
-        status = "degraded"
+        status, detail = "degraded", f"not all vote mail could be read ({e})"
     if not old:
         return {"status": "missing", "detail": "the list archive could not be read"}
     return {
         "status": status,
+        "detail": detail,
         "checked": old["checked"],
         "from": start.isoformat(),
         "to": old["checked"],
@@ -668,7 +669,8 @@ def files_part(cache: dict, pid: str, listed: list[tuple] | None, fetch, today: 
     ATR's list of releases, or None if that could not be read."""
     if listed is None:
         if old := cache.get("files"):
-            return {**old, "status": "degraded"} if old["packages"] else old
+            why = "the release catalog could not be read"
+            return {**old, "status": "degraded", "detail": why} if old["packages"] else old
         return {"status": "missing", "detail": "the release catalog could not be read"}
     checked, unread, failed = check_listed(cache.get("releases", {}), pid, listed, fetch, today)
     cache["releases"] = checked
@@ -676,6 +678,7 @@ def files_part(cache: dict, pid: str, listed: list[tuple] | None, fetch, today: 
     packages = sum(c["packages"] for c in current.values())
     part = {
         "status": "degraded" if failed else "ok",
+        "detail": f"the files of {failed} release{'' if failed == 1 else 's'} could not be read" if failed else None,
         "checked": today.isoformat(),
         "releases": len(current),
         "unread": unread,
@@ -755,6 +758,7 @@ def update_project(
         if not dated
         else {
             "status": "ok" if released is not None else "degraded",
+            "detail": None if released is not None else "the release catalog could not be read",
             "checked": dated["checked"],
             "components": len({r[0] for r in rows}),
             "source": f"{CATALOG}{pid}/",
@@ -767,16 +771,21 @@ def update_project(
     write_json(cache_path, cache)
     states = [p["status"] for p in parts.values()]
     # No current files to check is a fact about the project, not a failure.
-    failed = "degraded" in states or "could not be read" in " ".join(p.get("detail", "") for p in parts.values())
+    reasons = [
+        p["detail"]
+        for p in parts.values()
+        if p["status"] == "degraded" or (p["status"] == "missing" and "could not be read" in p["detail"])
+    ]
     doc = {
         **head,
-        "status": "missing" if set(states) == {"missing"} else "degraded" if failed else "ok",
+        "status": "missing" if set(states) == {"missing"} else "degraded" if reasons else "ok",
+        "detail": "; ".join(dict.fromkeys(reasons)) or None,
         "checked": today.isoformat(),
         "covers": {"from": (today - timedelta(days=VOTE_DAYS)).isoformat(), "to": today.isoformat()},
         **parts,
     }
     if doc["status"] == "missing":
-        doc["detail"] = "no source could be read"
+        doc["failed"] = bool(reasons)
     write_json(data_dir / f"{pid}.json", doc)
     return doc
 

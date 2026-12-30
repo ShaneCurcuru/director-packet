@@ -374,7 +374,8 @@ class Runs(unittest.TestCase):
     def test_nothing_at_all_is_missing(self):
         self.broken = {R.COMMITTEE_INFO, R.MINUTES + "Foo.html"}
         doc = self.go()
-        self.assertEqual((doc["status"], "chair" in doc), ("missing", False))
+        self.assertEqual((doc["status"], doc["failed"], "chair" in doc), ("missing", True, False))
+        self.assertFalse(R.build_output("foo", "Foo", None, {}, [])["failed"])
         self.assertFalse((self.dir / "_cache" / "foo.json").exists())
 
     def test_damaged_cache_is_never_overwritten(self):

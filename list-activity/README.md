@@ -38,7 +38,7 @@ the archive. Later runs read only the current month, and the one before it until
 | Field | Meaning |
 | --- | --- |
 | `schema` | Format version. Readers must refuse a version they do not know |
-| `status` | `ok`, or `degraded` when a download failed and older data was kept |
+| `status` | `ok`, or `degraded` when a download failed and older data was kept. `detail` says why |
 | `checked`, `covers` | The day of the last good run, and the months included |
 | `by_month` | For the past 12 months and this one: `total`, `people`, `automated`, and `tools` by kind |
 | `lists` | The same totals for each discussion list |

@@ -42,6 +42,7 @@ If the machine cannot reach whimsy.apache.org, copy `committee-info.json`,
 | --- | --- |
 | `schema` | Format version. Readers must refuse a version they do not know |
 | `status` | `ok`; `degraded` when a source failed and older or partial data is shown; `missing` when there is nothing. `detail` says why |
+| `failed` | `true` when the status is `missing` because something went wrong. The page then says so under "Parsing Mysteries" |
 | `covers` | Dates of the oldest change in the log, the newest report read, and the roster |
 | `chair.answer` | `changed`; `never`, when the first chair still serves; or `unknown`, with `why` |
 | `chair.since`, `source` | The day the Board appointed this chair, and where that is recorded |
