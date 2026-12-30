@@ -54,6 +54,24 @@ The web pages, with no build step and no packages. Start them with `python3 pack
 
 The text on `scanning.html` comes from the rules in `../questions/questions.js`, so edit it there.
 
+## JSON for other programs
+
+`export.js` prints one project's questions and evidence as JSON, for a script or an AI agent. It needs
+Node.js, and `packet/serve.py` running:
+
+    node packet/export.js samza
+    node packet/export.js samza http://localhost:8001/   # another port
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | Format version. Readers must refuse a version they do not know |
+| `project`, `name`, `generated` | The project, and the day of this output |
+| `notes` | How to read the rest. An agent should follow these |
+| `sources` | For each source: `status` (`ok`, `degraded` or `missing`), `asOf` and `detail` |
+| `limitsChanged`, `problems` | Limits that a Director set, and settings that could not be used |
+| `questions` | Each question, with `because`, `sources`, `status`, `asOf` and `partial` |
+| `evidence` | One row for each check, also those that raised nothing. For the labels, see [questions/](../questions/README.md) |
+
 ## The look
 
 - `style.css` holds the layout. Its colors, sizes and fonts come from `tokens.css`, which is
