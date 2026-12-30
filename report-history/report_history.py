@@ -58,6 +58,7 @@ PARSER = 1  # bump when parsing changes: cached meetings are rebuilt
 KEEP_MONTHS = 36  # meetings older than this are left out of the output
 RECENT_REPORTS = 4  # how many of the newest reports "recurring" looks at
 SAME_SENTENCE = 0.75  # share of words two sentences need, to count as the same
+MINUTES_MONTHS = 12  # how far back the minutes are read for follow-ups
 PHRASES = Path(__file__).with_name("phrases.toml")
 USER_AGENT = "asf-report-history/0.1"
 
@@ -101,6 +102,36 @@ def parse_index(page: str) -> dict[str, dict]:
         if name not in NOT_PROJECTS:
             out[project_id(name)] = {"name": name, "href": href}
     return out
+
+
+FOLLOW_UP = re.compile(
+    r"^ {2,6}\* (?P<owner>[^\n:]{2,50}): (?P<text>.*?)\n\s*\[ (?P<project>[^\]\n]*?) (?P<report>\d{4}-\d\d-\d\d)"
+    r"(?: \([^)\n]*\))? \]\n\s*Status:(?P<status>.*?)(?=^ {2,6}\* |^ ?\d+\. |\Z)",
+    re.S | re.M,
+)
+
+
+def parse_follow_ups(page: str) -> list[dict]:
+    """The "outstanding action items" in the minutes of one meeting: [{project, owner, text, report, status}].
+    ``report`` is the meeting whose report led to it."""
+    text = text_of(page)
+    start = text.rfind("Review Outstanding Action Items")
+    if start < 0:
+        return []
+    found = [m.groupdict() for m in FOLLOW_UP.finditer(text[start:])]
+    return [{**{k: " ".join(v.split()) for k, v in f.items()}, "project": project_id(f["project"])} for f in found]
+
+
+def follow_ups(pid: str, minutes: dict, since: str) -> list[dict]:
+    """The Board's follow-ups for one project, newest first, each as the newest minutes have it.
+    ``minutes`` is {date: {source, items}}. An item without a word on its status can still be finished."""
+    last = {}
+    for day in sorted(d for d in minutes if d >= since):
+        for f in minutes[day]["items"]:
+            if f["project"] == pid:
+                row = {k: f[k] for k in ("owner", "text", "report", "status")}
+                last[f["owner"], f["text"], f["report"]] = {**row, "minutes": day, "source": minutes[day]["source"]}
+    return sorted(last.values(), key=lambda f: (f["report"], f["minutes"]), reverse=True)
 
 
 def _table(page: str, section: str) -> list[list[tuple[str, str | None]]]:
@@ -484,12 +515,18 @@ def _digest(meeting: dict) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
 
-def cutoff(today: date) -> str:
-    y, m = divmod(today.year * 12 + today.month - 1 - KEEP_MONTHS, 12)
+def _back(today: date, months: int) -> str:
+    y, m = divmod(today.year * 12 + today.month - 1 - months, 12)
     return f"{y}-{m + 1:02d}-01"
 
 
-def build_output(pid: str, name: str, page_url: str, cache: dict, status: str, today: date) -> dict:
+def cutoff(today: date) -> str:
+    return _back(today, KEEP_MONTHS)
+
+
+def build_output(
+    pid: str, name: str, page_url: str, cache: dict, status: str, today: date, minutes: dict | None = None
+) -> dict:
     keep = sorted(
         (m for d, m in cache["meetings"].items() if d >= cutoff(today)), key=lambda m: m["date"], reverse=True
     )
@@ -531,6 +568,7 @@ def build_output(pid: str, name: str, page_url: str, cache: dict, status: str, t
             "sentences": fresh,
             "of": len(sentences(filed[0]["text"])),
         },
+        "follow_ups": None if minutes is None else follow_ups(pid, minutes, _back(today, MINUTES_MONTHS)),
         "decisions": cache["decisions"],
         "appointments": cache["appointments"],
     }
@@ -610,18 +648,52 @@ def update_project(pid: str, entry: dict, data_dir: Path, fetch, today: date) ->
     return doc
 
 
+def read_minutes(data_dir: Path, fetch, today: date) -> tuple[dict | None, bool]:
+    """({date: {source, items}} of the past year, whether all of them could be read). The projects' own pages say
+    when the Board met. Published minutes are read once."""
+    path = data_dir / "_cache" / "_minutes.json"
+    kept = read_json(path) or {}
+    since = _back(today, MINUTES_MONTHS)
+    met = {}
+    for file in (data_dir / "_cache").glob("[!_]*.json"):
+        for day, m in (read_json(file) or {}).get("meetings", {}).items():
+            if day >= since and m.get("source"):
+                met[day] = m["source"].partition("#")[0]
+    minutes, complete = {d: m for d, m in kept.items() if d >= since}, True
+    for day, url in sorted(met.items()):
+        if day in minutes:
+            continue
+        try:
+            minutes[day] = {"source": url, "items": parse_follow_ups(fetch(url)[1])}
+        except (OSError, ValueError) as e:
+            print(f"  minutes of {day}: {e}", file=sys.stderr)
+            complete = False
+    write_json(path, minutes)
+    return minutes or None, complete
+
+
+def add_follow_ups(data_dir: Path, minutes: dict | None, today: date) -> None:
+    """Put the follow-ups in the files of all projects. The minutes to read are known only after their pages."""
+    for file in data_dir.glob("[!_]*.json"):
+        if (doc := read_json(file)) and doc.get("project"):
+            since = _back(today, MINUTES_MONTHS)
+            doc["follow_ups"] = None if minutes is None else follow_ups(doc["project"], minutes, since)
+            write_json(file, doc)
+
+
 def rebuild(data_dir: Path, today: date) -> int:
     """Write every output file again from the cache. No network."""
     index = read_json(data_dir / "index.json")
     if not index:
         print("nothing to rebuild: run without --rebuild first", file=sys.stderr)
         return 1
+    minutes = read_json(data_dir / "_cache" / "_minutes.json")
     for pid in index["projects"]:
         old, cached = read_json(data_dir / f"{pid}.json"), read_json(data_dir / "_cache" / f"{pid}.json")
         if not old or not cached or cached.get("parser") != PARSER:
             print(f"  {pid}: no usable cache, left as it is", file=sys.stderr)
             continue
-        doc = build_output(pid, old["name"], old["source"], cached, old["status"], today)
+        doc = build_output(pid, old["name"], old["source"], cached, old["status"], today, minutes)
         write_json(data_dir / f"{pid}.json", doc)
         index["projects"][pid] = summary_row(doc)
     write_json(data_dir / "index.json", index)
@@ -661,6 +733,9 @@ def main(argv=None) -> int:
             rows[pid] = summary_row(doc)
         failed += doc is None or doc["status"] != "ok"
         print(f"{n}/{len(wanted)} {pid}", flush=True)
+    minutes, complete = read_minutes(data_dir, fetch, today)
+    add_follow_ups(data_dir, minutes, today)
+    failed += not complete
     meetings = [r["last_meeting"]["date"] for r in rows.values() if r["last_meeting"]]
     write_json(
         index_path,
