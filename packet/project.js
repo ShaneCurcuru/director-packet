@@ -19,7 +19,7 @@ import { changesCard, checksCard, mailCard, websiteCard } from "./cards.js";
 import { evidenceLine } from "./evidence/evidence.js";
 import { projectHeader, SOURCE_NAMES, sourceList } from "./header.js";
 import { peopleCard } from "./people-card.js";
-import { questionsHeading, reportsCard, seeReport } from "./sections.js";
+import { housekeeping, questionsHeading, reportsCard, seeReport } from "./sections.js";
 import { settingsNotes } from "./settings-card.js";
 import { loadCommittees, loadEvidence, loadSettings } from "./sources.js";
 import { releaseCard } from "./release-card.js";
@@ -124,6 +124,7 @@ function render(committee, sources, e, settings) {
   const good = goodNews(e);
   const asked = ask(e, settings.limits);
   const long = (q) => q.because.length > LONG_TEXT;
+  const forBoard = asked.questions.filter((q) => !q.housekeeping);
 
   fill(main,
     projectHeader(committee, sources, doc?.source),
@@ -134,7 +135,7 @@ function render(committee, sources, e, settings) {
 
     // Short topics, in two columns.
     el("div", { class: "columns" },
-      asked.questions.filter((q) => !long(q)).map(questionCard),
+      forBoard.filter((q) => !long(q)).map(questionCard),
       part("What changed since the last report", () => changesCard(e)),
       part("Chair and roster changes", () => peopleCard(e.people, today)),
       part("People and mail on the public lists", () => mailCard(e, today)),
@@ -143,7 +144,8 @@ function render(committee, sources, e, settings) {
       good.length ? card("New in the past 12 months", el("ul", {}, good.map((g) => el("li", {}, g)))) : null),
 
     // Anything long, at full width.
-    asked.questions.filter(long).map(questionCard),
+    forBoard.filter(long).map(questionCard),
+    housekeeping(asked.questions.filter((q) => q.housekeeping).map(questionCard)),
     card("What the PMC reported, next to the public data", factsTable(facts, last)),
     part("All checks", () => checksCard(asked.evidence)),
     part("Reports to the Board", () => reportsCard(e)),

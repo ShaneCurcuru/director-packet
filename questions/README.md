@@ -43,6 +43,7 @@ what it means. The defaults are first guesses. Directors set their own in
 | Field | Meaning |
 | --- | --- |
 | `id`, `area` | A fixed name, and the heading it goes under |
+| `housekeeping` | Optional. `true` if the PMC can settle it without the Board. The page then shows its questions under "Housekeeping" |
 | `needs` | The evidence it reads. An inner list means any one of them. If it is missing, the rule is skipped and listed in `skipped`, so missing data never reads as quiet |
 | `expects` | What "met" stands for |
 | `asks` | The questions it can raise |

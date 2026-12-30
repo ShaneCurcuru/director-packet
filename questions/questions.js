@@ -145,6 +145,8 @@ export function compareRelease(report, releases, t = THRESHOLDS) {
 // --- Rules ---
 // `needs` names the evidence a rule reads. An inner list means any one of them.
 // `expects` is what "met" stands for.
+// `housekeeping` marks a rule that the PMC can settle with the team that looks after it. The page shows
+// its questions apart from those for the Board.
 // `asks`, `about` and `how` are the text of the "scanning questions" page: the
 // questions a rule can raise, why a Director might ask, and what is checked.
 // Change them together with `check`. The tests compare `asks` with the code.
@@ -484,7 +486,7 @@ export const RULES = [
     },
   },
   {
-    id: "release-files", area: "Releases", needs: ["releaseChecks"],
+    id: "release-files", area: "Releases", housekeeping: true, needs: ["releaseChecks"],
     expects: "Every current release file has a signature and a checksum",
     asks: ["Can the missing files be added, or the old release be archived?"],
     about: "Signatures and checksums let users check that a download is the one the PMC approved. ASF policy requires both for every package.",
@@ -631,7 +633,7 @@ export const RULES = [
     },
   },
   {
-    id: "website-links", area: "Website", needs: ["website"],
+    id: "website-links", area: "Website", housekeeping: true, needs: ["website"],
     expects: "The homepage has the links that ASF policy requires",
     asks: ["Could the PMC add the missing links to its website?", "Should these links go to the pages that ASF policy names?"],
     about: "Every project website must link to a few ASF pages, so that visitors can find the license, report a security problem and see that the project is part of the ASF. Brand Management looks after this policy, at trademarks@, so it seldom needs time at a Board meeting.",
@@ -693,7 +695,7 @@ export function ask(evidence, limits = {}) {
     const status = hit.question ? (hit.person ? "person" : "not-met") : hit.met ? "met" : "unknown";
     rows.push({ ...row, status, found: hit.because ?? hit.met ?? hit.unknown, asOf, partial, sources });
     if (hit.question) {
-      questions.push({ id: rule.id, area: rule.area, question: hit.question, because: hit.because, sources, partial, status, asOf });
+      questions.push({ id: rule.id, area: rule.area, housekeeping: Boolean(rule.housekeeping), question: hit.question, because: hit.because, sources, partial, status, asOf });
     }
   }
   return { questions, skipped, evidence: rows };
