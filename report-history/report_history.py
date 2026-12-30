@@ -54,7 +54,7 @@ from cache_folder import add_cache_option, cache_folder
 
 BASE = "https://www.apache.org/foundation/board/minutes/"
 SCHEMA = 1  # format of the files other modules read
-PARSER = 1  # bump when parsing changes: cached meetings are rebuilt
+PARSER = 2  # bump when parsing changes: cached meetings are rebuilt
 KEEP_MONTHS = 36  # meetings older than this are left out of the output
 RECENT_REPORTS = 4  # how many of the newest reports "recurring" looks at
 SAME_SENTENCE = 0.75  # share of words two sentences need, to count as the same
@@ -152,6 +152,13 @@ def declared_state(text: str) -> dict | None:
     return {"words": words[:300], "key": key, "level": level[1].lower() if level else None}
 
 
+def _is_date(text: str) -> bool:
+    try:
+        return bool(date.fromisoformat(text))
+    except ValueError:  # a report can say 2026-06-31
+        return False
+
+
 def _last_addition(text: str, kind: str) -> dict | None:
     """Reads the Reporter tool's standard sentences about additions."""
     flat = " ".join(text.split())
@@ -159,8 +166,10 @@ def _last_addition(text: str, kind: str) -> dict | None:
     none_new = re.search(rf"No new {label}\. Last addition was (.+?) on (\d{{4}}-\d\d-\d\d)", flat, re.I)
     if none_new:
         return {"name": none_new[1], "date": none_new[2]}
-    role = "to the PMC" if kind == "pmc" else "as committer"
-    added = re.findall(rf"- ([^-]{{2,80}}?) was added {role} on (\d{{4}}-\d\d-\d\d)", flat)
+    role = r"to the PMC(?: and as (?:a )?committer)?" if kind == "pmc" else r"(?:to the PMC and )?as (?:a )?committer"
+    # A name can hold a hyphen, but not the " - " or " * " that starts the next item.
+    item = r"(?:^| )[-*\u2022] ((?:(?! [-*\u2022] ).){2,80}?)"
+    added = [a for a in re.findall(rf"{item} was added {role} on (\d{{4}}-\d\d-\d\d)", flat) if _is_date(a[1])]
     if added:
         name, day = max(added, key=lambda a: a[1])
         return {"name": name, "date": day}
