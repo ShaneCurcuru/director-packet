@@ -223,6 +223,7 @@ class Run(unittest.TestCase):
             {"good": "ok", "bare": "ok", "broken": "missing", "new": "missing"},
         )
         self.assertIn("error code 503", docs["broken"]["detail"])
+        self.assertEqual((docs["broken"].get("failed"), docs["new"].get("failed")), (True, None))
         self.assertNotIn("links", docs["broken"])
         self.assertIn("not in the scan", docs["new"]["detail"])
 

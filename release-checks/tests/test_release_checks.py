@@ -737,6 +737,12 @@ class Projects(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             doc = self.run_one(Web(down=["lists.apache.org"]), Path(d))
         self.assertEqual((doc["status"], doc["votes"]["status"]), ("degraded", "missing"))
+        self.assertEqual(doc["detail"], "the list archive could not be read")
+        with tempfile.TemporaryDirectory() as d:
+            doc = self.run_one(Web(releases=(), down=["lists.apache.org"]), Path(d))
+        self.assertEqual(
+            (doc["status"], doc["failed"], doc["detail"]), ("missing", True, "the list archive could not be read")
+        )
         self.assertNotIn("list", doc["votes"])
 
     def test_a_committee_that_is_not_in_the_catalog(self):
@@ -747,7 +753,7 @@ class Projects(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             doc = R.update_project("foo", "Foo", listed([]), Path(d), web, TODAY, TODAY)
-        self.assertEqual((doc["status"], doc["files"]["status"]), ("ok", "missing"))
+        self.assertEqual((doc["status"], doc["files"]["status"], doc["detail"]), ("ok", "missing", None))
 
     def test_a_failed_refresh_keeps_old_data(self):
         with tempfile.TemporaryDirectory() as d:
@@ -756,6 +762,7 @@ class Projects(unittest.TestCase):
         self.assertEqual(
             (doc["votes"]["status"], doc["votes"]["checked"], len(doc["votes"]["list"])), ("degraded", "2026-12-20", 1)
         )
+        self.assertIn("not all vote mail could be read (", doc["detail"])
 
     def test_later_runs_ask_only_for_new_mail(self):
         with tempfile.TemporaryDirectory() as d:
@@ -808,12 +815,14 @@ class Projects(unittest.TestCase):
         self.assertEqual(
             (doc["files"]["status"], doc["files"]["unread"], len(doc["files"]["no_signature"])), ("degraded", 0, 1)
         )
+        self.assertEqual(doc["detail"], "the files of 1 release could not be read")
 
     def test_no_answer_from_atr_keeps_old_data(self):
         with tempfile.TemporaryDirectory() as d:
             self.run_one(Web(), Path(d), date(2026, 12, 20))
             doc = R.update_project("foo", "Foo", None, Path(d), Web(), TODAY, None)
         self.assertEqual([doc[p]["status"] for p in ("files", "cadence")], ["degraded", "degraded"])
+        self.assertEqual(doc["detail"], "the release catalog could not be read")  # once, not for each part
         self.assertEqual(doc["cadence"]["checked"], "2026-12-20")
 
     def test_a_cache_from_before_atr_still_works(self):

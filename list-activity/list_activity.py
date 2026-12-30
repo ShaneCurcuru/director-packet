@@ -444,7 +444,7 @@ def update_project(pid: str, committee: dict, archive: dict, data_dir: Path, fet
     domain = f"{DOMAIN_FOR_ID.get(pid, pid)}.apache.org"
     if not cache or cache.get("parser") != PARSER:
         cache = {"parser": PARSER, "domain": domain, "months": {}, "final": []}
-    status = "ok"
+    status, detail = "ok", None
     try:
         names = [n for n in archive.get(domain, {}) if not NOT_DISCUSSION.search(n)]
         if not names:
@@ -454,14 +454,14 @@ def update_project(pid: str, committee: dict, archive: dict, data_dir: Path, fet
         cache["checked"] = today.isoformat()
     except (OSError, ValueError) as e:
         print(f"  {pid}: {e}", file=sys.stderr)
-        status = "degraded"
+        status, detail = "degraded", f"not all list mail could be read ({e})"
     if not cache.get("checked"):
         # Never finished: keep what arrived for next time, but publish nothing.
         if cache["months"]:
             write_json(cache_path, cache)
         return None
     write_json(cache_path, cache)
-    doc = build_output(pid, committee, cache, status, today)
+    doc = {**build_output(pid, committee, cache, status, today), "detail": detail}
     write_json(data_dir / f"{pid}.json", doc)
     return doc
 
@@ -471,9 +471,8 @@ def rebuild(data_dir: Path, committees: dict, today: date) -> int:
     for path in sorted((data_dir / "_cache").glob("*.json")):
         cache, old = read_json(path), read_json(data_dir / path.name)
         if cache and cache.get("parser") == PARSER and old and path.stem in committees:
-            write_json(
-                data_dir / path.name, build_output(path.stem, committees[path.stem], cache, old["status"], today)
-            )
+            doc = build_output(path.stem, committees[path.stem], cache, old["status"], today)
+            write_json(data_dir / path.name, {**doc, "detail": old.get("detail")})
     return 0
 
 

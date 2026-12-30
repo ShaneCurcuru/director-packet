@@ -726,7 +726,7 @@ def update_project(pid: str, entry: dict, data_dir: Path, fetch, today: date) ->
     cache = read_json(cache_path) or {}
     usable = cache.get("parser") == PARSER
     url = BASE + entry["href"]
-    status = "ok"
+    status, detail = "ok", None
     try:
         code, page, etag = fetch(url, cache.get("etag") if usable else None)
         if code == 304 and not usable:
@@ -737,13 +737,14 @@ def update_project(pid: str, entry: dict, data_dir: Path, fetch, today: date) ->
                 raise ValueError("the page lost all its reports")
             cache = {**merge(cache if usable else {}, fresh), "etag": etag, "parser": PARSER}
         cache["checked"] = today.isoformat()
-        write_json(cache_path, cache)
     except (OSError, ValueError) as e:
         print(f"  {pid}: {e}", file=sys.stderr)
         if not cache:
             return None
-        status = "degraded"
-    doc = build_output(pid, entry["name"], url, cache, status, today)
+        status, detail = "degraded", f"the newest minutes could not be read ({e})"
+    else:
+        write_json(cache_path, cache)
+    doc = {**build_output(pid, entry["name"], url, cache, status, today), "detail": detail}
     write_json(data_dir / f"{pid}.json", doc)
     return doc
 
@@ -794,6 +795,7 @@ def rebuild(data_dir: Path, today: date) -> int:
             print(f"  {pid}: no usable cache, left as it is", file=sys.stderr)
             continue
         doc = build_output(pid, old["name"], old["source"], cached, old["status"], today, minutes)
+        doc["detail"] = old.get("detail")
         write_json(data_dir / f"{pid}.json", doc)
         index["projects"][pid] = summary_row(doc)
     write_json(data_dir / "index.json", index)

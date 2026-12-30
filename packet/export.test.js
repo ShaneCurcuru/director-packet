@@ -46,6 +46,8 @@ test("mysteries are listed, and none is an empty list", () => {
   const list = (doc) => build(kim, { today: "2026-12-24", other: { status: "ok", doc } }, settings).mysteries;
   assert.deepEqual(list({}), []);
   assert.deepEqual(list({ mysteries: [odd] }), [odd]);
+  const down = build(kim, { today: "2026-12-24", lists: { status: "missing", failed: true, detail: "HTTP 502" } }, settings);
+  assert.deepEqual(down.mysteries, [{ what: "Mailing list metrics: could not be read", why: "HTTP 502" }]);
 });
 
 test("files are asked for at the server, and nothing else is", async () => {

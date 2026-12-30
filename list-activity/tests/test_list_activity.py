@@ -14,6 +14,7 @@
 # In a test, a result that is None is a failure like any other.
 # pyright: reportOptionalSubscript=false
 
+import json
 import sys
 import tempfile
 import unittest
@@ -245,6 +246,10 @@ class Update(unittest.TestCase):
         self.run_with({"2026-11": [mail("Kim Lee <k>")]})
         doc = self.run_with(OSError("down"))
         self.assertEqual((doc["status"], doc["by_month"]["2026-11"]["people"]), ("degraded", 1))
+        self.assertEqual(doc["detail"], "not all list mail could be read (down)")
+        L.rebuild(self.dir, {"foo": {"roster": {}}}, TODAY)
+        again = json.loads((self.dir / "foo.json").read_text())
+        self.assertEqual((again["status"], again["detail"]), ("degraded", doc["detail"]))
 
     def test_first_failure_publishes_nothing(self):
         self.assertIsNone(self.run_with(OSError("down")))

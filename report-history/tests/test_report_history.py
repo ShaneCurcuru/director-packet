@@ -449,14 +449,31 @@ class Cache(unittest.TestCase):
         self.run_with((200, page(("2026-09-16", report())), "tag1"))
         doc = self.run_with((304, "", "tag1"))
         self.assertEqual(self.sent, "tag1")
-        self.assertEqual((doc["status"], len(doc["meetings"])), ("ok", 1))
+        self.assertEqual((doc["status"], doc["detail"], len(doc["meetings"])), ("ok", None, 1))
 
     def test_failure_keeps_old_data_and_says_so(self):
         self.run_with((200, page(("2026-09-16", report())), "t"))
         for bad in (OSError("down"), (200, "<html>maintenance</html>", "t2"), (200, '<h2 id="reports">', "t3")):
             doc = self.run_with(bad)
             self.assertEqual((doc["status"], len(doc["meetings"])), ("degraded", 1))
+            self.assertIn("could not be read (", doc["detail"])
+        R.write_json(self.dir / "index.json", {"projects": {"foo": {}}})
+        R.rebuild(self.dir, TODAY)
+        self.assertEqual(json.loads((self.dir / "foo.json").read_text())["detail"], doc["detail"])
         self.assertEqual(json.loads((self.dir / "_cache/foo.json").read_text())["etag"], "t")
+
+    def test_a_full_disk_is_not_blamed_on_the_minutes(self):
+        write = R.write_json
+
+        def fail(path, data):
+            if path.parent.name == "_cache":
+                raise OSError("disk full")
+            write(path, data)
+
+        self.addCleanup(setattr, R, "write_json", write)
+        R.write_json = fail
+        with self.assertRaisesRegex(OSError, "disk full"):
+            self.run_with((200, page(("2026-09-16", report())), "t"))
 
     def test_first_failure_writes_nothing(self):
         self.assertIsNone(self.run_with(OSError("down")))

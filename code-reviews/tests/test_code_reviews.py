@@ -105,6 +105,24 @@ class Update(unittest.TestCase):
         self.assertIsNone(self.run_with(OSError("no token")))
         self.assertFalse((self.dir / "foo.json").exists())
 
+    def test_a_failed_refresh_says_why(self):
+        self.assertIsNone(self.run_with([pull("kim", "ann")])["detail"])
+        cache = json.loads((self.dir / "_cache/foo.json").read_text())
+        del cache["months"]["foo|2026-11"]
+        (self.dir / "_cache/foo.json").write_text(json.dumps(cache))
+        doc = self.run_with(OSError("no token"))
+        self.assertEqual((doc["status"], doc["detail"]), ("degraded", "not all reviews could be read (no token)"))
+        cache["months"]["foo|2026-10"] |= {"merged": 1}
+        (self.dir / "_cache/foo.json").write_text(json.dumps(cache))
+        for problem, words in (
+            (OSError("no token"), "no token"),
+            (C.subprocess.TimeoutExpired(["gh", "query"], 90), "no answer from GitHub in 90 seconds"),
+        ):
+            self.assertEqual(
+                self.run_with(problem)["detail"],
+                f"not all reviews could be read ({words}); read 0 of 1 merged pull requests",
+            )
+
     def test_projects_without_github_are_missing_not_zero(self):
         self.metrics = {"vcs": "svn"}
         doc = self.run_with([])

@@ -17,7 +17,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { all, textOf } from "./fake-page.js";
-import { mysteriesCard } from "./mysteries.js";
+import { mysteries, mysteriesCard } from "./mysteries.js";
+import { loadEvidence } from "./sources.js";
 
 const odd = (date, more) => ({ what: "A release date that does not exist", text: "1.0 was released on 2026-06-31.", did: "This date is not used.", date, source: `https://www.apache.org/x/board_minutes_${date.replaceAll("-", "_")}.html`, ...more });
 const source = (...list) => ({ status: "ok", doc: { mysteries: list } });
@@ -39,4 +40,48 @@ test("an entry needs only its first part", () => {
   const text = textOf(mysteriesCard({ website: source({ what: "Something odd" }) }));
   assert.match(text, /Something odd/);
   assert.doesNotMatch(text, /undefined|null/);
+});
+
+test("a source that failed or is incomplete is named, with the reason", () => {
+  const list = mysteries({
+    today: "2026-12-24", website: { status: "ok", doc: {} },
+    roster: { status: "missing", failed: true, detail: "HTTP 502" },
+    activity: { status: "missing", detail: "list mail has not been collected for this project" },
+    reviews: { status: "degraded", doc: { detail: "read 5 of 9 merged pull requests." } },
+    code: { status: "degraded" }, // no reason, so nothing to tell: the top of the page shows it
+    other: { status: "missing", failed: true, detail: "x" },
+    reports: source(odd("2026-07-15")),
+  });
+  assert.deepEqual(list.map((m) => [m.what, m.why]), [
+    ["A release date that does not exist", undefined],
+    ["PMC roster: could not be read", "HTTP 502"],
+    ["Code reviews: incomplete", "read 5 of 9 merged pull requests"],
+  ]);
+  assert.match(textOf(mysteriesCard({ reviews: { status: "degraded", doc: { detail: "read 5 of 9" } } })), /Code reviews: incomplete\. +read 5 of 9\./);
+});
+
+/** What the section says when each address that fits a pattern gives this answer: a document, or an HTTP status. */
+async function heard(t, answers) {
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const [, answer = 404] = answers.find(([pattern]) => pattern.test(url)) ?? [];
+    const status = typeof answer === "number" ? answer : 200;
+    return { ok: status === 200, status, statusText: "", headers: new Headers({ "x-director-packet": "1" }), json: async () => answer };
+  });
+  return mysteries(await loadEvidence("foo", "2026-12-24")).map((m) => `${m.what}. ${m.why}`);
+}
+const shared = [/_cache\/(committees|releases)/, { foo: {}, find: () => ({ id: "foo", roster: { kim: { name: "Kim", date: "2020-01-01" } } }) }];
+
+test("data that was never collected, or that a project does not have, is not a failure", async (t) => {
+  assert.deepEqual(await heard(t, [shared, [/metrics\/foo\.json/, { source_status: { status: "n/a" } }],
+    [/code-reviews/, { schema: 1, status: "missing", detail: "no GitHub repositories in the metrics" }]]), []);
+});
+
+test("a source that answers with an error, or marks its data as incomplete, is named", async (t) => {
+  assert.deepEqual(await heard(t, [shared, [/foo_git/, 503], [/list-activity/, 500], [/metrics\/foo\.json/, { source_status: { status: "degraded" } }],
+    [/site-links/, { schema: 1, status: "missing", detail: "Whimsy could not read the site", failed: true }]]), [
+    "Mailing list metrics: incomplete. comdev-metrics marks it as degraded",
+    "Code metrics: could not be read. HTTP 503",
+    "List mail: could not be read. HTTP 500",
+    "Website links: could not be read. Whimsy could not read the site",
+  ]);
 });

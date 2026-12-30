@@ -52,7 +52,8 @@ archive.apache.org or dist.apache.org.
 
 `cache/release-checks/<project>.json` has `schema`, `status`, `checked`, `covers` and three parts. Each part
 has its own `status`: `ok`, `degraded` (a download failed; older data was kept) or `missing`,
-with the reason in `detail`. Missing is never zero.
+with the reason in `detail`. Missing is never zero. The `detail` at the top joins the reasons of
+what could not be read. If all parts are missing, `failed` says whether a failed download was a cause.
 
 **`votes.list`**, newest first: `subject`, `versions`, `candidate`, `list`, `started`, `ended`,
 `published`, `source`, `end_source`, `followed` (a later vote on the same component, or a

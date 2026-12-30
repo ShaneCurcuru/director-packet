@@ -37,7 +37,7 @@ unchanged page is not sent again, but the wait of 4.8 seconds between pages stay
 | Field | Meaning |
 | --- | --- |
 | `schema` | Format version. Readers must refuse a version they do not know |
-| `status` | `ok`, or `degraded` when a download failed and older data was kept |
+| `status` | `ok`, or `degraded` when a download failed and older data was kept. `detail` says why |
 | `checked`, `covers` | The day of the last good read, and the first and last meeting dates included |
 | `meetings` | Newest first. `kind` is `report` or `missing` |
 | `meetings[].state` | The state in the PMC's words, plus a `key` where it is recognised |
