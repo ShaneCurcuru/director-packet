@@ -70,6 +70,22 @@ test("a dormant project that names its three PMC members", () => {
   assert.ok(!ids(e).includes("dormant-oversight"));
 });
 
+test("a release planned again and again, unless it came out", () => {
+  const plan = (n) => ({ version: "1.8.0", of: 6, reports: Array.from({ length: n }, (_, i) => ({ date: `2026-0${9 - i}-16`, quote: `We are preparing 1.8.0 (${i}).`, source: `r/${i}` })) });
+  const e = (promised, names = ["Foo 1.7.0"]) => {
+    const h = healthy();
+    h.reports.doc.promised = promised;
+    h.releases.all = names.map((name) => ({ name, date: "2026-05-01" }));
+    return h;
+  };
+  const row = (x) => ask(x).evidence.find((r) => r.id === "repeated-promise");
+  assert.equal(row(e([plan(3)])).status, "not-met");
+  assert.match(row(e([plan(3)])).found, /1\.8\.0 is planned in 3 of the 6 newest/);
+  assert.equal(row(e([plan(2)])).status, "met");
+  assert.equal(row(e([plan(3)], ["Foo 1.8"])).status, "met");
+  assert.equal(row(e(undefined)).status, "unknown");
+});
+
 test("missing evidence skips a rule and never reads as zero", () => {
   const gone = { status: "missing" };
   const { questions, skipped } = ask({ today, reports: gone, roster: gone, releases: gone, lists: gone, code: gone });

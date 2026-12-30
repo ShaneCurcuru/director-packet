@@ -320,6 +320,42 @@ class Rules(unittest.TestCase):
         got = R.board_issue("Issues For The Board\n====\nA trademark question.\n\nActivity\n====\nMuch.")
         self.assertEqual(got["words"], "A trademark question.")
 
+    def test_releases_planned_again(self):
+        def m(day, *lines):
+            return {"date": day, "source": day, "text": "## Activity:\n" + "\n\n".join(lines)}
+
+        got = R.promised_releases(
+            [
+                m(
+                    "3",
+                    "Work is going for the next release 0.19.0.",
+                    "We plan to release 2.0 soon.",
+                    "1.5 was released on 2026-05-01.",
+                ),
+                m("2", "Foo 0.19.0 was released in May, and we will fix bugs."),
+                m(
+                    "1",
+                    "We hope to release 0.19.0 next month.",
+                    "Version 1.5 should be out soon.",
+                    "We plan to release 3.1.",
+                ),
+            ]
+        )
+        self.assertEqual([(p["version"], [r["date"] for r in p["reports"]]) for p in got], [("0.19.0", ["3", "1"])])
+        self.assertEqual(R.promised_releases([]), [])
+        for line in (
+            "The next release will require Java 17.0 and drop Spring 5.3.",
+            "We plan to support Scala 2.13 in the next release.",
+            "3.2.1 shipped in May and the team continues to work on the next release.",
+        ):
+            self.assertEqual(R.promised_releases([m("2", line), m("1", line)]), [], line)
+        for line in (
+            "We are preparing 1.8.0 release.",
+            "Work towards the next release, 1.8.0.",
+            "A possible Foo 1.8.0 release is planned.",
+        ):
+            self.assertEqual([p["version"] for p in R.promised_releases([m("2", line), m("1", line)])], ["1.8.0"], line)
+
     def test_recurring_needs_two_of_the_newest_four(self):
         def m(day, *ids):
             return {"date": day, "source": day, "themes": [{"id": i, "quote": i} for i in ids]}

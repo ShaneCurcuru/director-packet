@@ -41,6 +41,7 @@ export const LIMITS = {
   yearsSameChair: { value: 5, min: 1, max: 20, means: "Years with the same chair before the question comes up" },
   missedReports: { value: 2, min: 1, max: 12, means: "Missed reports in the past 12 months" },
   lateReports: { value: 3, min: 1, max: 24, means: "Late reports in the past 24 months" },
+  promisedReports: { value: 3, min: 2, max: 6, means: "How many of the six newest reports plan the same release" },
   recurringReports: { value: 2, min: 2, max: 4, means: "How many of the four newest reports name the same concern" },
   repeatedText: { value: 0.9, min: 0.5, max: 1, part: true, means: "How alike two reports in a row are: 0.9 is 90%" },
   actionMonths: { value: 12, min: 1, max: 36, means: "Months that a Board follow-up stays on the page" },
@@ -454,6 +455,27 @@ export const RULES = [
       } : {
         question: "Was this release published through the ASF release process?",
         because: `${says} The catalog has no release with that number or near that date. The catalog can lag, and it lists only what reached the ASF download servers.`, sources,
+      };
+    },
+  },
+  {
+    id: "repeated-promise", area: "Releases", needs: ["reports", "releases"],
+    expects: "No release is planned in report after report",
+    asks: ["What is holding this release up?"],
+    about: "A release that is always coming next may need help, such as a release manager or more reviewers.",
+    how: (t) => `Looks in the six newest reports for sentences that plan a release and name its version. The same version in ${t.promisedReports} or more, the newest included, raises the question, unless the release catalog has it. A plan without a version number is missed.`,
+    check(e, t) {
+      if (!filed(e).length) return NO_REPORT;
+      const { promised } = e.reports.doc;
+      if (!promised) return { unknown: "Reports were collected before planned releases were looked for. Run report-history with --rebuild." };
+      const short = (v) => v?.replace(/(?:\.0)+$/, "");
+      const out = new Set(e.releases.all.map((r) => short(version(r.name))));
+      const late = promised.filter((p) => p.reports.length >= t.promisedReports && !out.has(short(p.version)));
+      if (!late.length) return { met: `No unreleased version is planned in ${t.promisedReports} or more of the six newest reports.` };
+      return {
+        question: "What is holding this release up?",
+        because: late.map((p) => `${p.version} is planned in ${p.reports.length} of the ${p.of} newest reports, and is not in the release catalog. First of these, ${p.reports.at(-1).date}: "${p.reports.at(-1).quote}" Newest, ${p.reports[0].date}: "${p.reports[0].quote}"`).join(" "),
+        sources: [...new Set(late.flatMap((p) => p.reports.map((r) => r.source)))],
       };
     },
   },
