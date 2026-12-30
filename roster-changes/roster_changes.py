@@ -63,7 +63,7 @@ LDAP_PROJECTS = "https://whimsy.apache.org/public/public_ldap_projects.json"
 LDAP_PEOPLE = "https://whimsy.apache.org/public/public_ldap_people.json"
 COMMITTEE_PAGE = "https://projects.apache.org/committee.html?"
 SCHEMA = 1  # format of the files other modules read
-PARSER = 1  # bump when parse_page() changes: pages are read again
+PARSER = 2  # bump when parse_page() changes: pages are read again
 FIRST_CHAIR_DAYS = 45  # an appointment this soon after "Establish" is the first chair
 SAME_ADDITION_DAYS = 31  # two sources may date one addition this far apart
 USER_AGENT = "asf-roster-changes/0.1"
@@ -164,13 +164,21 @@ _LAST = re.compile(r"No new (PMC members?|committers?)\. Last addition was (.{2,
 _SIZE = re.compile(r"There are currently (\d+) committers? and (\d+) PMC members?", re.I)
 
 
+def is_date(text: str) -> bool:
+    try:
+        return bool(date.fromisoformat(text))
+    except ValueError:
+        return False
+
+
 def parse_additions(text: str) -> list[dict]:
-    """[{kind, name, date}] for the additions a report names."""
+    """[{kind, name, date}] for the additions a report names. An impossible date, such as 2026-06-31, is left out."""
     flat = " ".join(text.split())
     found = [(role, name, day) for name, role, day in _ADDED.findall(text)] + _LAST.findall(flat)
     return [
         {"kind": "pmc" if "pmc" in role.lower() else "committer", "name": " ".join(name.split()), "date": day}
         for role, name, day in found
+        if is_date(day)
     ]
 
 

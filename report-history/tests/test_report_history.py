@@ -192,6 +192,7 @@ class Facts(unittest.TestCase):
             ("We released Foo 2.0 on 3 March 2026.", ("Foo 2.0", "2026-03-03")),
             ("Foo 9.0 is planned for 2027-01-01. 1.0 was released on 2027-01-01", None),
             ("Kim was added as committer on 2026-05-01", None),
+            ("- Foo 1.3 was released on 2026-06-31.\n- Foo 1.2 was released on 2026-05-31.", ("Foo 1.2", "2026-05-31")),
         ]:
             got = R.stated_release(text, "2026-10-21")
             self.assertEqual(got and (got["name"], got["date"]), want, text)

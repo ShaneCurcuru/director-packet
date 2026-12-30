@@ -306,7 +306,10 @@ _DATE = (
 
 def _iso(words: str) -> str | None:
     if re.fullmatch(r"\d{4}-\d\d-\d\d", words):
-        return words
+        try:
+            return date.fromisoformat(words).isoformat()
+        except ValueError:  # a report can say 2026-06-31
+            return None
     month = re.search(r"[A-Za-z]{3}(?=[a-z.]* ?\d|[a-z.]*,? )", words)
     day = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\b", words)
     if not month or not day:  # not possible for text that _DATE found
