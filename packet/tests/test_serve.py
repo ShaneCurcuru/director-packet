@@ -18,6 +18,7 @@ import io
 import json
 import os
 import signal
+import socket
 import sys
 import tempfile
 import threading
@@ -26,6 +27,7 @@ import unittest
 import urllib.request
 from email.message import Message
 from functools import partial
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError
@@ -435,6 +437,14 @@ class Buttons(Local):
         self.assertIsNotNone(self.refresh.process and self.refresh.process.returncode)
         self.assertTrue((self.top / "list-activity/interrupted").exists())  # so it could note its waits
         self.refresh.stop()
+
+
+class Queue(unittest.TestCase):
+    def test_many_requests_at_once_can_wait(self):
+        with S.ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as server:  # it accepts nothing yet
+            for _ in range(30):
+                waiting = socket.create_connection(("127.0.0.1", server.server_port), timeout=2)
+                self.addCleanup(waiting.close)
 
 
 class Start(unittest.TestCase):
