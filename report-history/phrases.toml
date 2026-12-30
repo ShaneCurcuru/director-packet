@@ -40,7 +40,7 @@ none = [
   '''^\W*all good\b''',
   '''^\W*$''',
   '''^\W*(?:n\W?/?\W?a|nil|nothing|ok|no|nono)\b\W*(?:$|at this time|for now|currently|this (?:quarter|month|time)|to report|so far)''',
-  '''^\W*(?:no|not)\s+(?:\w+\s+){0,3}(?:is[su]+es?|concerns?|problems?|items?|matters?|questions?|blockers?)\b''',
+  '''^\W*(?:no|not)\s+(?:[\w-]+\s+){0,3}(?:is[su]+es?|concerns?|problems?|items?|matters?|questions?|blockers?)\b''',
   '''^\W*(?:there (?:are|is|were)|we have|the (?:pmc|project) (?:has|is)|we are)\s+(?:\w+\s+){0,3}?(?:no|not|nothing|none)\b''',
   '''^\W*(?:not )?(?:at this time|at the moment|currently|ongoing)\W*$''',
   '''^\W*nothing\b''',

@@ -288,6 +288,7 @@ class Rules(unittest.TestCase):
             "Issues for the board:\n\nThere are no issues requiring board attention.",
             "## Issues for the board\nN/A",
             "Issues for the board: Not at this time",
+            "Issues for the board: No critical Board-level issues at this time.",
             "Issues for the board: None. We graduated in August.",
             "Issues for the board:",
         ):
@@ -296,6 +297,31 @@ class Rules(unittest.TestCase):
         self.assertEqual(got, {"raised": True, "words": "Our chair stepped down. We need advice."})
         self.assertTrue(words("Issues for the board: none, but why were we asked?")["raised"])
         self.assertIsNone(R.board_issue("Issues and pull requests are answered quickly."))
+
+    def test_board_issue_in_other_layouts(self):
+        for text, want in [
+            (
+                "Current project status: Active Issues for the board: We need\na new chair.\n\n## Membership Data:\nx",
+                "We need a new chair.",
+            ),
+            ("## Issues:\nFeedback is hard to get.\n\n## Membership Data:\nx", "Feedback is hard to get."),
+            ("# Issues\nFeedback is hard to get.\n\n# Releases\nx", "Feedback is hard to get."),
+            ("- Issues for the Board\nWe need help.\n- Community health\nGood.", "We need help."),
+            ("## Issues:\nMany bugs.\n\n## Issues for the Board:\nWe need help.", "We need help."),
+        ]:
+            self.assertEqual(R.board_issue(text), {"raised": True, "words": want}, text)
+        for text in (
+            "Current project status: Ongoing Issues for the board: None",
+            "## Issues:\nNone\n",
+            "Issues: none",
+        ):
+            self.assertFalse(R.board_issue(text)["raised"], text)
+        for text in (
+            "There are no issues for the board: all is well.",
+            "### Issues\n12 opened, 9 closed",
+            "Open issues: 12",
+        ):
+            self.assertIsNone(R.board_issue(text), text)
 
     def test_no_help_needed_is_not_an_issue(self):
         for words, raised in [
