@@ -83,6 +83,8 @@ Node.js, and `packet/serve.py` running:
 | `evidence` | One row for each check, also those that raised nothing. For the labels, see [questions/](../questions/README.md) |
 | `mysteries` | Data that cannot be right, such as a date that does not exist, and sources that failed or are incomplete. Not findings about the project |
 
+The [board-review](../.claude/skills/board-review/SKILL.md) skill tells an AI agent how to judge this output.
+
 ## The look
 
 - `style.css` holds the layout. Its colors, sizes and fonts come from `tokens.css`, which is
