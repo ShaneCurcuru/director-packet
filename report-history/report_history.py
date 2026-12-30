@@ -125,20 +125,50 @@ STATE_WORDS = [  # first match wins
 ]
 
 
+STATE_LABEL = r"(?:(?:current|overall) )?project (?:status|state)"
+# The heading may be marked up: "## Project status:", "- Project state:", "**Project status:**".
+STATE_HEADING = re.compile(rf"^[ \t#*-]*{STATE_LABEL}\b[ \t*]*(?::[ \t*]*(.*))?$", re.I | re.M)
+STATE_AGAIN = re.compile(rf"^[\s#*-]*(?:{STATE_LABEL}|(?:current )?status)\b[ \t*]*(?::[ \t*]*|$)", re.I)
+# Text below a heading counts only if it opens with a state, said about the whole project.
+OPENS_WITH_STATE = re.compile(
+    r"(?:(?:the |our )?(?:[\w.]+ ){0,2}project (?:is|remains) (?:\w+ )?)?"
+    r"(?:ongoing|active|healthy|dormant|at[ -]risk|new)\b(?! \w+ (?:was|were|is|are)\b)",
+    re.I,
+)
+
+
+def state_words(text: str) -> str | None:
+    """The words after "Project status:", on that line or below that heading."""
+    m = re.search(
+        r"^[ \t]*(?:current )?project (?:status|state)[ \t]*:[ \t]*(\S.*(?:\n(?!\s*\n|#|\s*issues?\b).+)*)",
+        text,
+        re.I | re.M,
+    )
+    if m:
+        return m[1]
+    for m in STATE_HEADING.finditer(text):
+        for line in [m[1] or "", *text[m.end() :].splitlines()]:
+            words = line.strip()
+            while (rest := STATE_AGAIN.sub("", words)) != words:
+                words = rest
+            words = words.strip("-* \t")
+            if words:  # the first line that says something
+                if OPENS_WITH_STATE.match(words):
+                    return words
+                break
+    return None
+
+
 def declared_state(text: str) -> dict | None:
     """The state the PMC declared: its own words, plus a normalised key.
 
     ``key`` is None when the words match no known state. Readers should show
     ``words``; the key is only for comparing one report with another.
     """
-    m = re.search(
-        r"^[ \t]*(?:current )?project (?:status|state)[ \t]*:[ \t]*(\S.*(?:\n(?!\s*\n|#|\s*issues?\b).+)*)",
-        text,
-        re.I | re.M,
-    )
-    if not m:
+    found = state_words(text)
+    if not found:
         return None
-    words = " ".join(m[1].split())
+    words = " ".join(found.split())
     # Some reports run straight on into the next heading.
     words = re.split(r"\bissues? for the board\b", words, flags=re.I)[0].strip("[]. ")
     if not words:
@@ -518,6 +548,7 @@ def build_output(pid: str, name: str, page_url: str, cache: dict, status: str, t
             m["board_issue"] = board_issue(m["text"])
             m["themes"] = find_themes(pid, m["text"])
             m["stated_release"] = stated_release(m["text"], m["date"])
+            m["state"] = declared_state(m["text"])  # again, so that new rules reach stored reports
         out.append(m)
     filed = [m for m in out if m["kind"] == "report"]
     fresh = new_sentences(filed[0]["text"], filed[1]["text"]) if len(filed) > 1 else None

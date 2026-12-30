@@ -80,6 +80,34 @@ class Parsing(unittest.TestCase):
         self.assertNotIn("Issues", got["words"])
         self.assertIsNone(R.declared_state("nothing here"))
 
+    def test_other_ways_to_lay_out_a_state(self):
+        for text, key in [
+            ("## Project Status:\n- Current project status: Ongoing with high activity.\n- Issues: None", "ongoing"),
+            ("**Project state:** Ongoing, with high activity.", "ongoing"),
+            ("## Project state: Dormant\n\n## Health report:", "dormant"),
+            ("## Project Status\n\n### Project State\n\nOngoing", "ongoing"),
+            ("- Project status\n\n  Status: Ongoing / Growth phase", "ongoing"),
+            ("## Project Status\n\nCurrent Status: dormant - when things need to be done", "dormant"),
+            ("## Project Status:\nThe project is ongoing with moderate activity.", "ongoing"),
+            ("## Project Status:\nThe Tomcat project is ongoing with", "ongoing"),
+            ("## Project Status:\nCurrent project status:\nAt risk", "at-risk"),
+            ("## Project Status:\n\nNew.\n", "new"),
+        ]:
+            got = R.declared_state(text)
+            self.assertEqual(got and got["key"], key, text)
+
+    def test_text_that_does_not_open_with_a_state_is_not_one(self):
+        for text in [
+            "## Project Status:\nThere are no issues requiring board attention.",
+            '## Project Status:\n- Chainsaw is officially "dormant".',
+            "## Project Status:\nCurrent project status:\n* No new releases since the last Board Report",
+            "## Project Status:\nNew committers were added.",
+            "## Project Status:\nWe have an active community.",
+            "The project status: see below\nis not a heading, and the dormant branch is gone",
+        ]:
+            got = R.declared_state(text)
+            self.assertIsNone(got, text)
+
     def test_state_stops_at_the_next_heading_on_the_same_line(self):
         got = R.declared_state("Current project status: Active Issues for the board: vote on\na new chair")
         self.assertEqual((got["words"], got["key"]), ("Active", "ongoing"))
