@@ -34,7 +34,7 @@ expected = "https://www.apache.org/"
 id = "license"
 label = "License"
 required = true
-names = ['(?:apache )?(?:software )?licen[sc]es?(?: \S+)?']
+names = ['(?:the )?(?:apache )?(?:software )?licen[sc]es?(?:,? (?:version )?\S+)?']
 targets = ['{www}/licenses/?(?:index\.html)?']
 expected = "https://www.apache.org/licenses/"
 

@@ -124,6 +124,12 @@ class Judging(unittest.TestCase):
         page = {"url": "https://good.apache.org/", "links": s.read_links(FILLER, "https://good.apache.org/")}
         self.assertEqual(states(s.judge(site(license=None), page))["license"], "not_found")
 
+    def test_a_link_to_the_license_text_goes_elsewhere_but_is_there(self):  # as on Airavata
+        for text in ("License", "Apache License 2.0", "Apache License, Version 2.0", "The Apache Software License"):
+            html = FILLER + f'<a href="https://www.apache.org/licenses/LICENSE-2.0">{text}</a>'
+            page = {"url": "https://good.apache.org/", "links": s.read_links(html, "https://good.apache.org/")}
+            self.assertEqual(states(s.judge(site(license=None), page))["license"], "other", text)
+
     def test_unusual_link_text_is_found_by_address(self):
         # Whimsy misses this one: SkyWalking writes "License www.apache.org".
         html = FILLER + '<a href="http://www.apache.org/licenses/">License <i>www.apache.org</i></a>'
