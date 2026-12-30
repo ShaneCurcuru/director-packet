@@ -158,6 +158,51 @@ class Parsing(unittest.TestCase):
             text = f"- No new committers. Last addition was {words}{later}"
             self.assertEqual(R._last_addition(text, "committer", "2026-11-18"), want, words)
 
+    def test_additions_in_other_words(self):
+        for kind, text, want in [
+            ("pmc", "- No new PMC members. The last addition was Kim Lee on 2024-12-31.", ("Kim Lee", "2024-12-31")),
+            ("pmc", "Kim Lee was added as a PMC member on 11th December 2025.", ("Kim Lee", "2025-12-11")),
+            (
+                "committer",
+                "Kim Lee was added to the PMC on 2025-12-02\nBo B. Ek was added as committer on 2025-12-01",
+                ("Bo B. Ek", "2025-12-01"),
+            ),
+            ("pmc", "- Kim Lee was added as committer and PMC member on 2024-08-07", ("Kim Lee", "2024-08-07")),
+            ("committer", "- Kim Lee was added as committer and PMC member on 2024-08-07", ("Kim Lee", "2024-08-07")),
+            ("pmc", "- In the past quarter, Kim Lee was added to the PMC on 2026-06-26", ("Kim Lee", "2026-06-26")),
+            ("pmc", "- the initial PMC at founding was added to the PMC on 2026-08-19", None),
+            ("pmc", "- Last PMC members added 2026-09-22 (Kim Lee, Bo Ek)", ("Name not given", "2026-09-22")),
+            ("pmc", "The most recent new PMC member is Kim Lee, added 22nd January 2024.", ("Kim Lee", "2024-01-22")),
+            ("committer", "- The latest committer was added on Feb 9, 2026", ("Name not given", "2026-02-09")),
+            (
+                "pmc",
+                "- Last PMC addition Kim Lee on July 23rd, 2025\n- Last PMC removal Bo Ek on January 26, 2026",
+                ("Kim Lee", "2025-07-23"),
+            ),
+            ("pmc", "- Last PMC removal Bo Ek on January 26, 2026", None),
+            ("pmc", "- The last PMC meeting was on 2026-01-26", None),
+            ("committer", "### When were the last committers or PPMC members elected?\n2026-03-31", None),
+            ("pmc", "- The last PMC addition. - Kim Lee joined as a committer on 2026-07-12", None),
+            ("committer", "- Newest committer Kim Lee (added 2024-05-15)", ("Kim Lee", "2024-05-15")),
+            ("committer", "Last committers: Kim Lee elected on 2025-06-08", ("Kim Lee", "2025-06-08")),
+            ("committer", "- Last committer added was Kim Lee Thursday, November 7, 2024", ("Kim Lee", "2024-11-07")),
+            ("committer", "One of three people, Kim\nLee was added as committer on 2026-07-20", None),
+            ("pmc", "- Newest PMC member Kim Lee added 2027-04-08", None),
+        ]:
+            got = R._last_addition(text, kind, "2026-11-18")
+            self.assertEqual(got, want and {"name": want[0], "date": want[1]}, text)
+
+    def test_a_template_left_as_it_was_gives_no_state(self):
+        for words in ("None", "[Insert your own data here]", "N/A"):
+            self.assertIsNone(R.declared_state(f"Current project status: {words}\nIssues for the board: none"), words)
+        self.assertEqual(R.declared_state("Current project status: None of us left, dormant")["key"], "dormant")
+
+    def test_a_release_with_a_note_in_brackets(self):
+        got = R.stated_release(
+            "- 2.0.1 (JakartaEE) was released on 2025-08-11.\n- 1.9.6 was released on 2022-04-12.", "2026-08-19"
+        )
+        self.assertEqual(got, {"name": "2.0.1", "date": "2025-08-11"})
+
     def test_state_words(self):
         for words, key, level in [
             ("Ongoing, with low activity; trending towards Dormant.", "ongoing", "low"),
