@@ -96,6 +96,9 @@ test("files that were not looked at again say when they were", () => {
   const text = (checked) => textOf(releaseCard(evidence({ files: { no_signature: [{ ...file("a.zip"), checked }, file("b.zip")] } }), today));
   assert.match(text("2026-12-01"), /last looked at on 2026-12-01/);
   assert.doesNotMatch(text("2026-12-25"), /last looked at/);
+  const because = (checked) => row("release-files", { files: { no_signature: [{ ...file("a.zip"), checked }] } }).found;
+  assert.match(because("2026-12-01"), /last looked at on 2026-12-01/);
+  assert.doesNotMatch(because("2026-12-25"), /last looked at/);
 });
 
 test("a vote that something followed is folded away, and says so", () => {

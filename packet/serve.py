@@ -65,6 +65,7 @@ METRICS = "https://projects.apache.org/metrics/data/"
 INFO = "committee-info.json"  # the only file in the metrics folder that comes from Whimsy
 FILES = re.compile(r"_cache/(?:committees|releases)\.json|[a-z0-9-]+(?:_git)?\.json")
 RETRY = 300  # seconds before a failed download is tried again
+TRIES = 5  # times that files are asked for again in the background when a host does not answer
 CURRENT = 12 * 3600  # seconds that a copy counts as current
 FIRST = ("_cache/committees.json", "_cache/releases.json", INFO)  # the list of projects needs these
 USER_AGENT = "asf-director-packet/0.1"
@@ -104,11 +105,13 @@ class Metrics:
         self.folder, self.access, self.clock = folder, access, clock  # a clock that goes on while the computer sleeps
         self.asked = {}  # file name -> (when, None or why there is no such file)
         self.failed = {}  # file name, or host for all its files -> (why, when to try again)
-        self.turn = threading.Lock()  # Access takes one request at a time
+        # One request at a time for each host, so that trouble at one does not hold up files of the other.
+        self.turns = {host_of(name): threading.Lock() for name in FIRST}
         self.sleep = sleep
         self.count = threading.Lock()  # for the next line
-        self.pages = 0  # how many pages wait for a file now
+        self.pages = dict.fromkeys(self.turns, 0)  # how many pages wait for a file of each host now
         self.ahead = None  # when load_ahead() last started
+        self.tries = 0  # how often it may still try again when a host does not answer
 
     def refresh(self, name: str) -> str | None:
         """Bring the copy up to date, for a page. Returns why that failed. An older copy then stays in use."""
@@ -123,12 +126,12 @@ class Metrics:
             threading.Thread(target=self._try, args=(name,), daemon=True).start()
             return why
         with self.count:
-            self.pages += 1
+            self.pages[host_of(name)] += 1
         try:
             return self._try(name)
         finally:
             with self.count:
-                self.pages -= 1
+                self.pages[host_of(name)] -= 1
 
     def start_ahead(self) -> None:
         self.ahead = self.clock()
@@ -136,6 +139,7 @@ class Metrics:
 
     def load_ahead(self) -> None:
         """Ask for what the pages of the next meeting need, before anyone opens them."""
+        self.tries = TRIES
         for name in FIRST:
             self._quietly(name)
         try:
@@ -152,16 +156,24 @@ class Metrics:
     def _quietly(self, name: str) -> None:
         """Ask for a file when no page waits for one. The host's wait is spent here and not in _try(), so that
         a page that comes meanwhile does not have to wait for this request as well."""
-        while not self._current(name) and self.clock() >= self._failure(name)[1]:
-            wait = self.access.ready.get(host_of(name), 0.0) - self.access.clock()
-            if not self.pages and wait <= 0:
-                self._try(name)
-                return
-            self.sleep(min(max(wait, 0.1), 1.0))
+        host = host_of(name)
+        while not self._current(name) and name not in self.failed:
+            wait = self.access.ready.get(host, 0.0) - self.access.clock()
+            if failure := self.failed.get(host):
+                if self.tries < 1 or (name == INFO and (self.folder / INFO).exists()):  # an older copy will do
+                    return
+                wait = max(wait, failure[1] - self.clock())
+            if self.pages[host] or wait > 0:
+                self.sleep(min(max(wait, 0.1), 1.0))
+                continue
+            self._try(name)
+            self.tries -= host in self.failed
 
     def stop(self) -> None:
         """Let a request end, so that it is written down when the host may be asked again. No other one starts."""
-        self.turn.acquire(timeout=STOP)
+        end = time.monotonic() + STOP
+        for turn in self.turns.values():
+            turn.acquire(timeout=max(0, end - time.monotonic()))
 
     def _current(self, name: str) -> bool:
         return name in self.asked and self.clock() - self.asked[name][0] < CURRENT
@@ -173,7 +185,7 @@ class Metrics:
         return max(self.failed.get(name, never), host, key=lambda failure: failure[1])
 
     def _try(self, name: str) -> str | None:
-        with self.turn:
+        with self.turns[host_of(name)]:
             why, again = self._failure(name)
             if self._current(name):  # another request was first
                 return self.asked[name][1]

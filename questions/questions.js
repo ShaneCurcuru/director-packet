@@ -569,10 +569,11 @@ export const RULES = [
         const older = total(files.old_checksum);
         return { met: `The catalog has a signature and a checksum for all ${of}.${older ? ` ${older} older ${older === 1 ? "one has" : "ones have"} only MD5 or SHA-1.` : ""}`, sources: [files.source] };
       }
+      const looked = found.flatMap(([l]) => l.map((f) => f.checked ?? files.checked)).sort()[0];
       return {
         person: true,
         question: "Can the missing files be added, or the old release be archived?",
-        because: `Of ${of}, the catalog shows ${found.map(([l, what]) => `${what} for ${total(l)} (such as ${l[0].files[0]})`).join(", and ")}.`,
+        because: `Of ${of}, the catalog shows ${found.map(([l, what]) => `${what} for ${total(l)} (such as ${l[0].files[0]})`).join(", and ")}.${looked < files.checked ? ` Some were last looked at on ${looked}, so check the catalog before asking.` : ""}`,
         sources: [...new Set(found.flatMap(([l]) => l.map((f) => f.source)))].slice(0, 5),
       };
     },

@@ -822,11 +822,29 @@ class Projects(unittest.TestCase):
 
     def test_a_refresh_of_one_project_leaves_known_problems_unless_told(self):
         first, later = date(2026, 1, 1), date(2026, 12, 1)
-        self.assertEqual(self.reads((first, None), (later, None), (later, 1), (later, 1)), [1, 0, 1, 0])
+        self.assertEqual(self.reads((first, None), (later, None), (later, 0), (later, 0)), [1, 0, 1, 1])
 
     def test_complete_files_are_never_read_again(self):
         first, later = date(2025, 1, 1), date(2026, 12, 1)
         self.assertEqual(self.reads((first, 20), (later, 20), (later, 1), signature_path="a.tgz.asc"), [1, 0, 0])
+
+    def test_a_release_that_only_the_catalog_calls_archived_is_looked_at_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            for today, reads in ((date(2026, 11, 1), 1), (date(2026, 12, 1), 1), (date(2026, 12, 2), 0)):
+                web = Web()
+                web.files["signature_path"] = "a.tgz.asc"
+                web.archived = {"1.0.0"} if today.month == 11 else set()
+                doc = self.run_one(web, Path(d), today)
+                self.assertEqual(sum("/api/catalog/" in u for u in web.asked), reads)
+        self.assertEqual(doc["files"]["releases"], 1)
+
+    def test_a_broken_answer_keeps_old_findings(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.run_one(Web(), Path(d), date(2026, 12, 20))
+            web = Web()
+            del web.files["checksum_path"]
+            doc = self.run_one(web, Path(d), recheck=0)
+        self.assertEqual((doc["files"]["status"], len(doc["files"]["no_signature"])), ("degraded", 1))
 
     def test_a_new_release_shows_which_older_ones_are_archived(self):
         with tempfile.TemporaryDirectory() as d:
@@ -967,6 +985,17 @@ class AtrIndex(unittest.TestCase):
         path.write_text(json.dumps(kept))
         self.assertEqual(self.later()[1], 1)
 
+    def test_a_refresh_on_the_same_day_does_not_put_off_reading_all(self):
+        R.atr_index(self.fetch, self.dir, TODAY)
+        days = R.WHOLE_DAYS + 5
+        self.assertEqual(self.later(days, whole_days=R.WHOLE_DAYS_ONE)[1], 1)
+        self.assertEqual([self.later(days)[1], self.later(days)[1]], [2, 0])
+
+    def test_a_new_release_that_was_archived_is_not_current(self):
+        R.atr_index(self.fetch, self.dir, TODAY)
+        self.rows[1]["is_archived"] = True
+        self.assertEqual(self.later()[0]["samza"]["current"], [])
+
     def test_a_component_can_move_to_another_committee(self):
         self.owners["samza"] = "incubator"
         R.atr_index(self.fetch, self.dir, TODAY)
@@ -983,6 +1012,25 @@ class AtrIndex(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
+    def test_what_each_command_reads_again(self):
+        index = mock.Mock(return_value={})
+        for options, whole_days, recheck in (
+            (["--project", "foo"], R.WHOLE_DAYS_ONE, None),
+            (["--project", "foo", "--recheck"], R.WHOLE_DAYS_ONE, 0),
+            (["--group", "1"], R.WHOLE_DAYS, R.RECHECK_DAYS),
+        ):
+            answer = [{"id": "foo", "name": "Apache Foo", "reporting": 1}]
+            with (
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch.object(R, "Access", return_value=mock.Mock(json=lambda url, a=answer: a)),
+                mock.patch.object(R, "atr_index", index),
+                mock.patch.object(R, "update_project", return_value={"status": "ok"}) as update,
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                R.main([*options, "--cache-dir", folder])
+            self.assertEqual((index.call_args.args[-1], update.call_args.args[-1]), (whole_days, recheck), options)
+
     def test_a_first_run_that_reads_nothing_ends_with_an_error_code(self):
         def answer(url):
             if url == R.COMMITTEES:

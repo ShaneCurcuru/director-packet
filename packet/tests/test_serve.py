@@ -340,7 +340,7 @@ class Ahead(Local):
 
     def test_a_page_goes_first(self):
         def during():
-            if self.names()[-1:] == ["age.json"] and not self.metrics.pages:
+            if self.names()[-1:] == ["age.json"] and not any(self.metrics.pages.values()):
                 self.metrics.refresh("kafka.json")
 
         self.metrics = self.new_metrics(during)
@@ -350,12 +350,13 @@ class Ahead(Local):
     def test_nothing_is_asked_for_while_a_page_waits(self):
         self.metrics.load_ahead()
         self.asked.clear()
-        seen, self.metrics.pages = [], 1
+        seen, host = [], "projects.apache.org"
+        self.metrics.pages[host] = 1
 
         def sleep(seconds):
             seen.append(self.names())
             self.now += seconds
-            self.metrics.pages = int(len(seen) < 50)
+            self.metrics.pages[host] = int(len(seen) < 50)
 
         self.now += S.CURRENT
         self.metrics.sleep = sleep
@@ -376,11 +377,39 @@ class Ahead(Local):
 
     def test_a_host_that_does_not_answer_is_left_alone(self):
         self.metrics.load_ahead()
-        self.metrics, self.problem = self.new_metrics(), OSError("no route")
+        self.metrics, self.problem, start = self.new_metrics(), OSError("no route"), self.now
         self.asked.clear()
         with contextlib.redirect_stderr(io.StringIO()):
             self.metrics.load_ahead()
-        self.assertEqual(self.names(), [S.FIRST[0], S.COMMITTEE_INFO])  # one for each host
+        # Again after a pause, some times. Whimsy only once, because there is a copy of its file.
+        asked = self.names()
+        self.assertEqual((asked.count(S.COMMITTEE_INFO), len(asked)), (1, S.TRIES + 1))
+        self.assertGreaterEqual(self.now - start, (S.TRIES - 1) * S.RETRY)
+
+    def test_loading_goes_on_after_a_failure(self):
+        send = self.send
+
+        def once(url, *args):
+            if url.endswith("/age.json") and self.now < 100:
+                raise OSError("timed out")
+            return send(url, *args)
+
+        self.send = once
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.new_metrics().load_ahead()
+        self.assertEqual(self.names()[3:], ["age.json", "age_git.json", "samza.json", "samza_git.json"])
+
+    def test_trouble_at_whimsy_does_not_hold_up_the_metrics(self):
+        with self.metrics.turns["whimsy.apache.org"]:
+            page = threading.Thread(target=self.metrics.refresh, args=("samza.json",), daemon=True)
+            page.start()
+            page.join(10)
+            self.assertFalse(page.is_alive())
+        self.problem = OSError("no route")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.metrics.refresh(S.INFO)
+        self.problem = None
+        self.assertIsNone(self.metrics.refresh("age.json"))
 
     def test_a_server_in_use_the_next_day_loads_them_again(self):
         self.metrics.refresh(S.FIRST[0])
@@ -400,7 +429,7 @@ class Ahead(Local):
         self.slow = threading.Event()
         page = threading.Thread(target=self.metrics.refresh, args=("samza.json",))
         page.start()
-        while not self.metrics.turn.locked():
+        while not self.metrics.turns["projects.apache.org"].locked():
             time.sleep(0.01)
         threading.Timer(0.2, self.slow.set).start()
         self.metrics.stop()
@@ -588,11 +617,13 @@ class Start(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             mock.patch.object(S, "ThreadingHTTPServer", server),
-            mock.patch.object(S, "Metrics"),  # no network
+            mock.patch.object(S, "Metrics") as metrics,  # no network
             contextlib.redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(S.main(["--port", "8123", "--cache-dir", folder]), 0)
         self.assertEqual(server.call_args.args[0], ("127.0.0.1", 8123))
+        metrics.return_value.start_ahead.assert_called_once_with()
+        metrics.return_value.stop.assert_called_once_with()
 
     def test_every_way_to_stop_the_server_ends_a_run(self):
         names = [n for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n)]

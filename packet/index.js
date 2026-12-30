@@ -46,8 +46,9 @@ function row({ id, reasons, missed }, committee, history, releases) {
 }
 
 try {
-  const [committees, reports, releases, info] = await Promise.all([
-    loadCommittees(), loadReportIndex(), loadReleases().catch(() => null), loadCommitteeInfo()]);
+  const [committees, reports, releases] = await Promise.all([
+    loadCommittees(), loadReportIndex(), loadReleases().catch(() => null)]);
+  let info; // undefined until Whimsy's list is there, and null if it could not be read
   const old = oldCopy("_cache/committees.json") ?? oldCopy("_cache/releases.json");
   const byId = new Map(committees.map((c) => [c.id, c]));
 
@@ -70,13 +71,15 @@ try {
         el("tbody", {}, due.map((d) => row(d, byId.get(d.id), reports.doc?.projects?.[d.id], releases))))),
       el("p", { class: "small soft" }, meeting
         ? `Who is expected comes from Whimsy's public committee list of ${info.last_updated?.slice(0, 10)}${oldCopy("committee-info.json") ? ", because a newer one could not be downloaded" : ""}. The `
-        : "This list is worked out from each committee's reporting cycle, without late reports that are not in published minutes yet. The ",
+        : `${info === undefined ? "Whimsy's list of who is late or new is still being read. Until then, this" : "This"} list is worked out from each committee's reporting cycle, without late reports that are not in published minutes yet. The `,
         link("Board's own calendar", "https://www.apache.org/foundation/board/calendar.html"), " and agenda decide who actually reports.")));
   };
   select.addEventListener("change", () => {
     history.replaceState(null, "", `?month=${select.value}`);
     render();
   });
+  render();
+  info = await loadCommitteeInfo();
   render();
 } catch (e) {
   fill(main, el("p", { class: "note" }, `The committee list could not be loaded (${e.message}), so there is no list to show.`));

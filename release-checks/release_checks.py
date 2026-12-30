@@ -839,12 +839,13 @@ def atr_index(fetch, data_dir: Path, today: date, whole_days: int = WHOLE_DAYS) 
     ``whole_days`` old, all are read again, which takes about 30 requests."""
     path = data_dir / "_cache" / "_atr.json"
     kept = read_json(path)
-    if not kept or kept.get("read") != today.isoformat():
+    whole = kept.get("whole", kept["read"]) if kept else None  # older copies were always whole
+    fresh = bool(whole) and (today - day(whole)).days < whole_days
+    if not kept or not fresh or kept.get("read") != today.isoformat():
         owner = {p["key"]: p["committee_key"] for p in fetch(f"{ATR}api/projects/list")["projects"]}
         page = fetch(f"{ATR}api/releases/list?phase=release&limit={ATR_ROWS}&offset=0")
         total, start, found = page["count"], len(page["data"]), atr_rows(page, owner)
-        whole = kept.get("whole", kept["read"]) if kept else None  # older copies were always whole
-        if kept and whole and (today - day(whole)).days < whole_days:
+        if kept and fresh:
             # A component can move to another committee, such as when a podling graduates.
             old = {(r[1], r[2]): [owner.get(r[1], r[0]), *r[1:]] for r in kept["rows"]}
             merged = found | {k: r for k, r in old.items() if k not in found}
@@ -910,7 +911,7 @@ def main(argv=None) -> int:
     if unknown:
         print(f"not in the committee list: {', '.join(unknown)}", file=sys.stderr)
     wanted, failed = [p for p in wanted if p in committees], 0
-    recheck = 1 if args.recheck else None if args.project else RECHECK_DAYS
+    recheck = 0 if args.recheck else None if args.project else RECHECK_DAYS
     for n, pid in enumerate(wanted, 1):
         doc = update_project(
             pid,

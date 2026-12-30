@@ -34,7 +34,8 @@ one every 8.64 seconds:
 
 - The very first run reads ATR's whole list of releases, which takes about five minutes. After
   that, the first run of a day reads only the newest ones. The whole list is read again when the
-  number of releases does not fit, or after 30 days (90 with `--project`).
+  number of releases does not fit, or after 30 days (90 with `--project`). Until then, a release that
+  is not among the newest 1,000 and was archived meanwhile can still count as current.
 - Then it reads the files of each component that has a new release. Files that were complete are
   not read again. Files that lacked something are read again after 20 days, but not with
   `--project`, so that a Refresh button is quick. To look at those of one project now, for
