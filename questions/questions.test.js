@@ -84,11 +84,15 @@ test("degraded evidence is marked", () => {
 });
 
 test("user threads need enough of them to count", () => {
-  const users = (threads, unanswered) => healthy({ lists: { status: "ok", lists: [
-    { list_name: "dev", active_months: { "2026-11": 50 } },
-    { list_name: "users", active_months: {}, replies_by_month: { "2026-11": { threads, unanswered } } }] } });
-  assert.deepEqual(ids(users(9, 9)), []);
-  assert.deepEqual(ids(users(10, 5)), ["unanswered-users"]);
+  const users = (threads, unanswered, more = {}) => healthy({ activity: { status: "ok", doc: { checked: "2026-12-20", source: "https://x/l", threads: [], pmc_seen: null,
+    by_month: { "2026-11": { people: 50, automated: 0 } }, user_threads: { "2026-11": { threads, unanswered, notices: 40 } }, ...more } } });
+  const label = (e) => ask(e).evidence.find((r) => r.id === "unanswered-users").status;
+  assert.equal(label(users(9, 9)), "unknown");
+  assert.equal(label(users(10, 4)), "met");
+  assert.equal(label(users(10, 5)), "not-met");
+  assert.equal(label(users(10, 5, { user_threads: undefined })), "unknown");
+  assert.equal(label(users(10, 5, { checked: "2026-11-20" })), "unknown");
+  assert.equal(label(healthy()), "unknown"); // the metrics count announcements too
 });
 
 test("every question has a reason, and no rule repeats an id", () => {

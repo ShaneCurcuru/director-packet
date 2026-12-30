@@ -45,6 +45,7 @@ the archive. Later runs read only the current month, and the one before it until
 | `last_person` | Date, list and thread of the newest message written by a person |
 | `pmc_seen` | PMC members seen in the past six full months and this one. `wrote`: wrote to a list. `tools_only`: named only in a Jira or GitHub notice |
 | `threads` | Threads about the Attic, a roll call or the state of the project |
+| `user_threads` | For each month, `threads` that people started on user lists, and those `unanswered` by anyone else so far. `notices`, such as announcements, votes and security advisories, are in neither |
 
 ## How it decides
 

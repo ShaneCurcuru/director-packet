@@ -62,6 +62,7 @@ const DETAILS = {
   "quiet-dev-list": [{ file: MAIL, name: "classify" }],
   "mail-drop": [{ file: MAIL, name: "classify" }],
   "future-threads": [{ file: MAIL, name: "find_threads" }, { file: "list-activity/topics.toml" }],
+  "unanswered-users": [{ file: MAIL, name: "user_threads" }],
   "website-links": [{ file: "site-links/links.toml" }],
 };
 

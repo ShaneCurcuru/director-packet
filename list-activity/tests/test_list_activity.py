@@ -112,6 +112,41 @@ class Topics(unittest.TestCase):
         self.assertTrue(t["source"].endswith("/thread/2026-05-01T10%3A00"))
 
 
+class UserThreads(unittest.TestCase):
+    def test_who_got_an_answer(self):
+        def m(at, name, subject, lst="users"):
+            return {"at": f"{at}T10:00", "name": name, "subject": subject, "id": at, "list": lst}
+
+        got = L.user_threads(
+            [
+                m("2026-10-30", "Kim Lee", "How do I start?"),
+                m("2026-11-02", "Ann Ray", "Re: How do I start?"),  # a month later
+                m("2026-10-05", "Kim Lee", "It broke"),
+                m("2026-10-06", "Lee, Kim", "RE: It broke"),  # only the same person
+                m("2026-10-07", "Zed Moe", "Re: Something from September"),
+                m("2026-10-08", "Zed Moe", "Question for developers", "dev"),
+                *(
+                    m(f"2026-10-1{i}", "Ann Ray", s)
+                    for i, s in enumerate(
+                        [
+                            "[ANNOUNCE] Apache Foo 1.0 released",
+                            "[ANN] Foo 1.1",
+                            "CVE-2026-1234: Apache Foo: a hole",
+                            "[VOTE] Release Foo 1.2 RC1",
+                            "Apache Foo 1.3.0 released",
+                            "[SECURITY][CVE-2026-1] Foo",
+                        ]
+                    )
+                ),
+            ]
+        )
+        self.assertEqual(got, {"2026-10": {"threads": 2, "unanswered": 1, "notices": 6}})
+
+    def test_questions_that_look_like_notices(self):
+        for subject in ["When is 2.0 released?", "Security of the REST API", "Vote of thanks", "Results differ in 2.1"]:
+            self.assertFalse(L.NOTICE.search(subject), subject)
+
+
 class Cached(unittest.TestCase):
     def test_new_rules_move_old_mail(self):
         def mail(name, subject):
