@@ -52,6 +52,8 @@ const failed = (detail) => ({ ...missing(detail), failed: true });
 
 /** When the server last changed a file, for sources that carry no date of their own. */
 const changed = {};
+/** The same with the time, in milliseconds. */
+const saved = {};
 /** Why the server has only an old copy of a file. */
 const notRefreshed = {};
 
@@ -62,6 +64,7 @@ async function json(url) {
   if (!r.ok) throw new Error(r.status === 502 && r.statusText ? r.statusText : `HTTP ${r.status}`);
   const day = new Date(r.headers.get("last-modified") ?? NaN);
   changed[url] = Number.isNaN(day.getTime()) ? null : day.toISOString().slice(0, 10);
+  saved[url] = day.getTime() || null;
   notRefreshed[url] = r.headers.get("x-not-refreshed");
   return r.json();
 }
@@ -75,7 +78,7 @@ async function moduleFile(url, schema, notCollected) {
     return e.message === "HTTP 404" && notCollected ? missing(notCollected) : failed(e.message);
   }
   if (doc.schema !== schema) throw new Error(`unknown schema ${doc.schema}`);
-  return doc.status === "missing" ? (doc.failed ? failed : missing)(doc.detail) : { status: doc.status, doc, asOf: doc.checked };
+  return doc.status === "missing" ? (doc.failed ? failed : missing)(doc.detail) : { status: doc.status, doc, asOf: doc.checked, saved: saved[url] };
 }
 
 /** Run a reader. Any failure becomes status "missing", with the reason. */

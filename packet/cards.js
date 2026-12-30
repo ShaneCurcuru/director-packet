@@ -62,9 +62,9 @@ export function changesCard(e) {
 const TOOLS = { github: "GitHub", issues: "issue trackers", commits: "commits", builds: "builds", other: "other tools" };
 
 /** Mail by people and by tools, and which PMC members were seen. */
-export function mailCard(e, today) {
+export function mailCard(e, today, refresh) {
   const title = "People and mail on the public lists";
-  if (e.activity.status === "missing") return card(title, el("p", { class: "soft" }, `Not available: ${e.activity.detail}.`));
+  if (e.activity.status === "missing") return card(title, refresh, el("p", { class: "soft" }, `Not available: ${e.activity.detail}.`));
   const doc = e.activity.doc;
   const now = fullMonths(today), before = fullMonths(today, 3, 3);
   const add = (months, k) => months.reduce((a, m) => a + (doc.by_month[m]?.[k] ?? 0), 0);
@@ -76,10 +76,10 @@ export function mailCard(e, today) {
   const last = doc.last_person;
   const quiet = last && Math.max(0, Math.round((Date.parse(today) - Date.parse(last.date)) / 864e5));
   const seen = doc.pmc_seen;
-  return card(title,
+  return card(title, refresh,
     table("Messages by people and by tools", ["Messages", span(before), span(now)],
       [row("Total", "total"), row("By people", "people"), row("By tools", "automated")]),
-    holds(doc.checked, now) ? null : el("p", { class: "note small" }, `List mail was collected on ${doc.checked}, so newer mail is missing here. Run list-activity again.`),
+    holds(doc.checked, now) ? null : el("p", { class: "note small" }, `List mail was collected on ${doc.checked}, so newer mail is missing here. Refresh it.`),
     kinds.length && holds(doc.checked, now) ? el("p", { class: "small" }, `By tools, ${span(now)}: ${kinds.map(([k, n]) => `${TOOLS[k] ?? k} ${count(n)}`).join(", ")}.`) : null,
     el("p", {}, last ? ["Last message by a person: ", sourceLink(last.date, last.source), `, on ${last.list}@. `, quiet === 0 ? "That is today." : `That is ${counted(quiet, "day")} ago.`] : "No message by a person in the past 12 months."),
     seen ? el("p", {}, `${seen.wrote.length} of ${counted(seen.roster, "PMC member")} wrote to a public list from ${seen.from} to ${seen.to}`

@@ -26,6 +26,8 @@ class Element extends Node {
   href = "";
   title = "";
   onclick = null;
+  hidden = false;
+  disabled = false;
   children = [];
   attributes = {};
   constructor(tag) { super(); this.tag = tag; }

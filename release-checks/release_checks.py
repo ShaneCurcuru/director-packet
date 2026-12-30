@@ -878,7 +878,7 @@ def main(argv=None) -> int:
             today,
             catalog_date,
         )
-        failed += doc["status"] == "degraded"
+        failed += doc["status"] == "degraded" or bool(doc.get("failed"))
         print(f"{n}/{len(wanted)} {pid}: {doc['status']}", flush=True)
     print(f"{len(wanted)} projects, {failed} incomplete")
     return 1 if failed or unknown else 0

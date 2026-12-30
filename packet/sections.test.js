@@ -16,8 +16,12 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mailCard } from "./cards.js";
 import { all, textOf } from "./fake-page.js";
+import { peopleCard } from "./people-card.js";
+import { releaseCard } from "./release-card.js";
 import { housekeeping, LATEST_REPORT, questionsHeading, reportsCard, seeReport } from "./sections.js";
+import { el } from "./view.js";
 
 const meeting = (date, more) => ({ date, kind: "report", actions: [], source: `https://x.org/${date}`, reporter: "Kim", text: `Text of ${date}`, ...more });
 const evidence = (meetings) => ({ reports: { status: "ok", doc: { checked: "2026-12-24", covers: { to: "2026-11-18" }, meetings } } });
@@ -89,4 +93,13 @@ test("housekeeping has a heading of its own, and only when there is some", () =>
   const [heading, , card] = housekeeping(["a card"]);
   assert.equal(textOf(heading), "Housekeeping");
   assert.equal(card, "a card");
+});
+
+test("a card that can be refreshed shows its line, also when it has no data", () => {
+  const line = el("p", {}, "Refresh me");
+  const gone = { status: "missing", detail: "HTTP 404" };
+  const e = { reports: gone, activity: gone, releaseChecks: gone };
+  for (const card of [reportsCard(e, line), reportsCard(three, line), mailCard(e, "2026-12-30", line), releaseCard(e, "2026-12-30", line), peopleCard(gone, "2026-12-30", line)]) {
+    assert.match(textOf(card), /Refresh me/);
+  }
 });

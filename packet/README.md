@@ -30,6 +30,7 @@ The web pages, with no build step and no packages. Start them with `python3 pack
 - `serve.py` shows the pages to this computer only. It puts the cache at `/cache/`, wherever it
   is on the disk, and fetches the live files of comdev-metrics into `/cache/metrics/`, one at a
   time with the wait that projects.apache.org asks for. Another web server cannot replace it.
+  It starts the collector of a Refresh button, for one project and one at a time: see `Refresh` there.
   It answers only these pages, not other websites, and shows only the folders that they use.
   A new module's folder must be added to `COLLECTED` there.
 - `asf_access.py` and `cache_folder.py` are copies. Change the ones in `../access/`.
@@ -44,6 +45,10 @@ The web pages, with no build step and no packages. Start them with `python3 pack
 - `passages.js` finds the lines of a report that a "See the report" link opens.
 - `cards.js`, `people-card.js`, `release-card.js`, `settings-card.js` and `sections.js`
   build parts of those pages.
+- `refresh.js` builds the line with a card's collection date and Refresh button. It takes the time from
+  the data file, so a module must not rewrite files that did not change. For a button on
+  another card, add the module there and to `REFRESHED` in `serve.py`. Its collector must take `--project`,
+  `--cache-dir` and `--respect-disallow`, and end with an error code when something is missing.
 - `mysteries.js` builds "Parsing Mysteries", the last card: data that cannot be right, what we did
   about it, and each source that failed or is incomplete. If a module fails the first time it runs, it
   leaves no file, so the page says "not collected". To add to it, a module lists entries under `mysteries` in its data file, as

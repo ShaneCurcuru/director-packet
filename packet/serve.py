@@ -28,6 +28,8 @@ A plain web server would do, except for two things:
     12 hours later, or some minutes after a download that failed. X-Not-Refreshed tells the
     pages that a copy is old.
 
+The Refresh buttons of a project page can start four collectors, for that project: see Refresh.
+
 Only the packet's own pages on this computer get an answer. A website that is open in the same
 browser does not, whatever name it uses for this computer. Of the disk, only the folders that
 the pages use can be read: see PAGES and CACHED. Standard library only.
@@ -37,6 +39,8 @@ import argparse
 import json
 import os
 import re
+import signal
+import subprocess
 import sys
 import threading
 import time
@@ -62,6 +66,14 @@ COLLECTED = {"report-history", "roster-changes", "list-activity", "release-check
 PAGES = {"packet", "questions", "settings", *COLLECTED}  # folders of the packet: the pages also show code
 CACHED = {"metrics", *COLLECTED}  # folders of the cache
 HOSTS = {"localhost", "127.0.0.1"}
+REFRESHED = {  # what a page can start, and nothing else
+    "report-history": "report_history.py",
+    "roster-changes": "roster_changes.py",
+    "list-activity": "list_activity.py",
+    "release-checks": "release_checks.py",
+}
+PROJECT = re.compile(r"[a-z0-9][a-z0-9-]*")
+STOP = 5  # seconds that a collector gets to end when the server stops
 
 
 class Metrics:
@@ -147,9 +159,78 @@ class Metrics:
         os.replace(tmp, path)
 
 
+class Refresh:
+    """Runs a collector for one project, with the same command that a person would type. One at a time:
+    two would write to the same files. The collector itself keeps the waits, and old data if it fails."""
+
+    def __init__(self, cache: Path, options: tuple[str, ...] = (), top: Path = TOP):
+        self.cache, self.options, self.top = cache, options, top
+        self.lock = threading.Lock()
+        self.running = None  # {module, project, started}
+        self.ended = {}  # "module/project" -> {started, why}: its last run, and why that was not complete, or None
+        self.process = None
+
+    def knows(self, module: str, project: str) -> bool:
+        """Whether this is one of the four modules, and a project in the committee list."""
+        if module not in REFRESHED or not PROJECT.fullmatch(project):
+            return False
+        try:
+            committees = json.loads((self.cache / "metrics/_cache/committees.json").read_bytes())
+            return any(c["id"] == project for c in committees)
+        except OSError, ValueError, KeyError, TypeError:
+            return False
+
+    def start(self, module: str, project: str) -> bool:
+        """Start a run. False if another one has not ended."""
+        command = [sys.executable, str(self.top / module / REFRESHED[module]), f"--project={project}"]
+        with self.lock:
+            if self.running:
+                return False
+            self.process = subprocess.Popen(
+                [*command, f"--cache-dir={self.cache}", *self.options],
+                cwd=self.top,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                start_new_session=True,  # so that only stop() ends it, also when the terminal is closed
+            )
+            self.running = {"module": module, "project": project, "started": round(time.time() * 1000)}
+        self._log(f"Refreshing {module} for {project}")
+        threading.Thread(target=self._follow, args=(self.process, f"{module}/{project}"), daemon=True).start()
+        return True
+
+    def _follow(self, process: subprocess.Popen, name: str) -> None:
+        said = process.communicate()[1].decode("utf-8", "replace").split("\n")
+        last = next((line.strip() for line in reversed(said) if line.strip()), "")
+        with self.lock:
+            why = last[:300] or f"the collector ended with code {process.returncode}"
+            if self.running:
+                self.ended[name] = {"started": self.running["started"], "why": why if process.returncode else None}
+            self.running = None
+        module, project = name.split("/")
+        self._log(f"{'Not complete' if process.returncode else 'Done'}: {module} for {project}")
+
+    def _log(self, words: str) -> None:
+        print(f"{time.strftime('%H:%M')} {words}", flush=True)
+
+    def status(self) -> dict:
+        with self.lock:
+            return {"running": self.running, "ended": dict(self.ended)}
+
+    def stop(self) -> None:
+        """End a run together with the server. An interrupt lets it write down when each host may be asked again."""
+        if not self.process or self.process.poll() is not None:
+            return
+        self.process.send_signal(signal.SIGTERM if os.name == "nt" else signal.SIGINT)
+        try:
+            self.process.wait(STOP)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+
+
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, root: Path, metrics: Metrics, **kwargs):
-        self.root, self.metrics = root, metrics
+    def __init__(self, *args, root: Path, metrics: Metrics, refresh: Refresh, **kwargs):
+        self.root, self.metrics, self.refresh = root, metrics, refresh
         self.old = None  # for a metrics file: why its copy is an old one, or ""
         super().__init__(*args, directory=str(TOP), **kwargs)
 
@@ -161,10 +242,48 @@ class Handler(SimpleHTTPRequestHandler):
         inside = self.inside(path)
         return str(self.root.joinpath(*inside[1:]) if inside[:1] == ("cache",) else TOP.joinpath(*inside))
 
+    def is_local(self) -> bool:
+        """A website can give its own name the address of this computer. Its requests then have that name."""
+        return (self.headers.get("Host") or "").split(":")[0].lower() in HOSTS
+
+    def may_start(self) -> bool:
+        """Whether a button on one of our own pages sent this. is_ours() is not enough, because it lets other
+        websites link to our pages. Browsers name the page's address in Origin with every POST."""
+        site = self.headers.get("Sec-Fetch-Site", "same-origin")  # not all browsers send it
+        return (
+            self.is_local() and self.headers.get("Origin") == f"http://{self.headers['Host']}" and site == "same-origin"
+        )
+
+    def do_POST(self):
+        """/refresh/<module>/<project> starts a collector."""
+        if not self.may_start():
+            return self.send_error(403)
+        _, folder, module, project = [*self.path.split("/", 3), "", "", ""][:4]
+        if folder != "refresh" or not self.refresh.knows(module, project):
+            return self.send_error(404)
+        try:
+            started = self.refresh.start(module, project)
+        except OSError as e:
+            print(f"{module}: {e}", file=sys.stderr)
+            return self.send_error(500)
+        return self.send_status(202 if started else 409)
+
+    def do_GET(self):
+        if self.path != "/refresh/":
+            return super().do_GET()
+        return self.send_status(200) if self.is_ours("refresh") else self.send_error(403)
+
+    def send_status(self, code: int) -> None:
+        body = json.dumps(self.refresh.status()).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def is_ours(self, folder: str) -> bool:
         """Whether a request comes from our own pages, or from a person who opens one of them."""
-        # A website can give its own name the address of this computer. Its requests then have that name.
-        if (self.headers.get("Host") or "").split(":")[0].lower() not in HOSTS:
+        if not self.is_local():
             return False
         if self.headers.get("Sec-Fetch-Site", "none") in ("same-origin", "none"):  # programs do not send it
             return True
@@ -209,18 +328,26 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     folder = cache_folder("metrics", args.cache_dir)
     metrics = Metrics(folder, Access(USER_AGENT, respect_disallow=args.respect_disallow))
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), partial(Handler, root=folder.parent, metrics=metrics))
+    refresh = Refresh(folder.parent, ("--respect-disallow",) if args.respect_disallow else ())
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", args.port), partial(Handler, root=folder.parent, metrics=metrics, refresh=refresh)
+    )
     server.daemon_threads = True
     print(
         f"Open http://localhost:{server.server_port}/packet/ and press Ctrl+C here to stop.\n"
         f"Collected data: {folder.parent}",
         flush=True,
     )
+    for name in ("SIGTERM", "SIGHUP"):  # being told to stop, and a closed terminal, end a run like Ctrl+C
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), signal.default_int_handler)
     threading.Thread(target=lambda: [metrics.refresh(name) for name in FIRST], daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print()
+    finally:
+        refresh.stop()
     return 0
 
 

@@ -23,6 +23,7 @@ import { peopleCard } from "./people-card.js";
 import { housekeeping, questionsHeading, reportsCard, seeReport } from "./sections.js";
 import { settingsNotes } from "./settings-card.js";
 import { loadCommittees, loadEvidence, loadSettings } from "./sources.js";
+import { backToSection, collected, refreshLines } from "./refresh.js";
 import { releaseCard } from "./release-card.js";
 import { card, el, fill, localToday, part, sourceLinks } from "./view.js";
 
@@ -125,6 +126,11 @@ function render(committee, sources, e, settings) {
   const good = goodNews(e);
   const asked = ask(e, settings.limits);
   const long = (q) => q.because.length > LONG_TEXT;
+  const { lines: refresh, notice, look } = refreshLines(committee.id, {
+    "list-activity": collected(e.activity), "release-checks": collected(e.releaseChecks),
+    "roster-changes": collected(e.people), "report-history": collected(e.reports),
+  });
+  document.addEventListener("visibilitychange", () => (document.hidden ? null : look()));
   const forBoard = asked.questions.filter((q) => !q.housekeeping);
 
   fill(main,
@@ -138,9 +144,9 @@ function render(committee, sources, e, settings) {
     el("div", { class: "columns" },
       forBoard.filter((q) => !long(q)).map(questionCard),
       part("What changed since the last report", () => changesCard(e)),
-      part("Chair and roster changes", () => peopleCard(e.people, today)),
-      part("People and mail on the public lists", () => mailCard(e, today)),
-      part("Release votes and files", () => releaseCard(e, today)),
+      part("Chair and roster changes", () => peopleCard(e.people, today, refresh["roster-changes"])),
+      part("People and mail on the public lists", () => mailCard(e, today, refresh["list-activity"])),
+      part("Release votes and files", () => releaseCard(e, today, refresh["release-checks"])),
       part("Links on the project website", () => websiteCard(e)),
       good.length ? card("New in the past 12 months", el("ul", {}, good.map((g) => el("li", {}, g)))) : null),
 
@@ -149,10 +155,12 @@ function render(committee, sources, e, settings) {
     housekeeping(asked.questions.filter((q) => q.housekeeping).map(questionCard)),
     card("What the PMC reported, next to the public data", factsTable(facts, last)),
     part("All checks", () => checksCard(asked.evidence)),
-    part("Reports to the Board", () => reportsCard(e)),
+    part("Reports to the Board", () => reportsCard(e, refresh["report-history"])),
     card("What this page leaves out",
       el("p", {}, "Needs private data: the report for the coming meeting, Director comments, PMC and Director notes, and private lists. Use the Board agenda tool for those.")),
-    part("Parsing Mysteries", () => mysteriesCard(e)));
+    part("Parsing Mysteries", () => mysteriesCard(e)),
+    notice);
+  backToSection();
 }
 
 const factsTable = (facts, last) => el("div", { class: "scroll", tabIndex: 0, role: "region", ariaLabel: "Reported and public data" }, el("table", {},

@@ -14,6 +14,8 @@
 # In a test, a result that is None is a failure like any other.
 # pyright: reportOptionalSubscript=false
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -22,6 +24,7 @@ import urllib.error
 from datetime import UTC, date, datetime
 from email.message import Message
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import release_checks as R
@@ -910,6 +913,22 @@ class AtrIndex(unittest.TestCase):
         self.assertEqual(plain["state"], "published")
         got = votes([m], [("foo", "3.0", "2026-12-05", "2026-12-04", source)])[0]
         self.assertEqual((got["state"], got["ended"], got["end_source"]), ("result", "2026-12-04", source))
+
+
+class Run(unittest.TestCase):
+    def test_a_first_run_that_reads_nothing_ends_with_an_error_code(self):
+        def answer(url):
+            if url == R.COMMITTEES:
+                return [{"id": "foo", "name": "Apache Foo"}]
+            raise OSError("no route")
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(R, "Access", return_value=mock.Mock(json=answer)),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(R.main(["--project", "foo", "--cache-dir", folder]), 1)
 
 
 if __name__ == "__main__":

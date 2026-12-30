@@ -15,6 +15,9 @@
 
 import contextlib
 import io
+import json
+import os
+import signal
 import sys
 import tempfile
 import threading
@@ -34,7 +37,9 @@ from asf_access import Access, Answer
 DATE = "Mon, 28 Dec 2026 10:00:00 GMT"
 
 
-class Serve(unittest.TestCase):
+class Local(unittest.TestCase):
+    """A server on this computer, with a made-up projects.apache.org."""
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -59,7 +64,10 @@ class Serve(unittest.TestCase):
     def start(self):
         access = Access("asf-test", send=self.send, clock=lambda: self.now, sleep=self.waits.append, shared=None)
         metrics = S.Metrics(self.root / "metrics", access, clock=lambda: self.now)
-        server = S.ThreadingHTTPServer(("127.0.0.1", 0), partial(S.Handler, root=self.root, metrics=metrics))
+        self.refresh = S.Refresh(self.root, ("--respect-disallow",), top=self.root.parent)
+        handler = partial(S.Handler, root=self.root, metrics=metrics, refresh=self.refresh)
+        server = S.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.addCleanup(self.refresh.stop)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -75,6 +83,8 @@ class Serve(unittest.TestCase):
             self.get(path, **headers)
         return e.exception.code
 
+
+class Serve(Local):
     def test_pages_and_the_cache_wherever_it_is(self):
         self.assertIn(b"Director packet", self.get("/packet/index.html").read())
         (self.root / "report-history").mkdir(parents=True)
@@ -267,7 +277,172 @@ class Serve(unittest.TestCase):
         self.assertEqual(self.asked, [])
 
 
+# Stands in for a collector: writes down its options, and ends when the test says so.
+COLLECTOR = """
+import json, pathlib, sys, time
+here = pathlib.Path(__file__).parent
+(here / "options").write_text(json.dumps(sys.argv[1:]))
+try:
+    while not (here / "end").exists():
+        time.sleep(0.01)
+except KeyboardInterrupt:
+    (here / "interrupted").touch()
+why = (here / "end").read_text() if (here / "end").exists() else ""
+print("1 projects, 1 failed")
+sys.exit(f"  samza: first\\n{why}\\n" if why else 0)
+"""
+
+
+class Buttons(Local):
+    """What a Refresh button can start, and who can press it."""
+
+    def setUp(self):
+        super().setUp()
+        self.top = self.root.parent
+        for module, script in S.REFRESHED.items():
+            (self.top / module).mkdir()
+            (self.top / module / script).write_text(COLLECTOR)
+        (self.root / "metrics/_cache").mkdir(parents=True)
+        committees = [{"id": i} for i in ("samza", "kafka", "--rebuild", "../x")]
+        (self.root / "metrics/_cache/committees.json").write_text(json.dumps(committees))
+
+    def post(self, path, **headers):
+        """The answer to a press of a button, by default from our own page. None leaves a header out."""
+        sent = {"Origin": self.base, "Sec_Fetch_Site": "same-origin", **headers}
+        sent = {k.replace("_", "-"): v for k, v in sent.items() if v}
+        request = urllib.request.Request(self.base + path, method="POST", headers=sent)
+        try:
+            with contextlib.redirect_stderr(io.StringIO()), urllib.request.urlopen(request, timeout=20) as r:
+                return r.status, json.loads(r.read())
+        except HTTPError as e:
+            return e.code, json.loads(e.read()) if e.code == 409 else {}
+
+    def status(self):
+        return json.loads(self.get("/refresh/", Sec_Fetch_Site="same-origin").read())
+
+    def end(self, module, why=""):
+        (self.top / module / "end").write_text(why)
+        end = time.monotonic() + 10
+        while self.status()["running"] and time.monotonic() < end:
+            time.sleep(0.01)
+        return self.status()
+
+    def started(self, module):
+        """The options that a collector got, once it runs."""
+        file, end = self.top / module / "options", time.monotonic() + 10
+        while not (file.exists() and file.read_text()) and time.monotonic() < end:
+            time.sleep(0.01)
+        return json.loads(file.read_text())
+
+    def test_each_button_starts_its_collector_for_one_project(self):
+        for module in S.REFRESHED:
+            code, state = self.post(f"/refresh/{module}/samza")
+            self.assertEqual((code, state["running"]["module"], state["running"]["project"]), (202, module, "samza"))
+            options = ["--project=samza", f"--cache-dir={self.root}", "--respect-disallow"]
+            self.assertEqual(self.started(module), options)
+            last = {"started": state["running"]["started"], "why": None}
+            state = self.end(module)
+            self.assertEqual((state["running"], state["ended"][f"{module}/samza"]), (None, last))
+
+    def test_the_collectors_exist_and_take_these_options(self):
+        for module, script in S.REFRESHED.items():
+            code = (S.TOP / module / script).read_text()
+            for option in ('"--project"', "add_cache_option(ap)", "add_robots_option(ap)"):
+                self.assertIn(option, code, script)
+
+    def test_other_websites_cannot_start_anything(self):
+        path, evil = "/refresh/list-activity/samza", "https://evil.example"
+        port = self.base.rsplit(":", 1)[1]
+        for headers in (
+            {"Origin": evil, "Sec_Fetch_Site": "cross-site", "Sec_Fetch_Dest": "document"},  # a form
+            {"Origin": evil, "Sec_Fetch_Site": None},
+            {"Origin": "null", "Sec_Fetch_Site": None},
+            {"Origin": None, "Sec_Fetch_Site": None},
+            {"Origin": None},
+            {"Origin": "http://localhost:3000", "Sec_Fetch_Site": "same-site"},
+            {"Origin": f"http://evil.example:{port}", "Host": f"evil.example:{port}"},  # its name leads here
+            {"Sec_Fetch_Site": "none"},
+            {"Sec_Fetch_Site": "same-site"},
+        ):
+            self.assertEqual(self.post(path, **headers)[0], 403, headers)
+        self.assertEqual(self.code("/refresh/", Sec_Fetch_Site="cross-site", Sec_Fetch_Dest="document"), 403)
+        self.assertEqual(self.status()["running"], None)
+        self.assertEqual(self.code(path), 404)  # a link does not start it either
+
+    def test_a_browser_that_sends_only_the_origin_can_start_it(self):
+        self.assertEqual(self.post("/refresh/list-activity/samza", Sec_Fetch_Site=None)[0], 202)
+
+    def test_only_the_four_collectors_and_known_projects(self):
+        for path in (
+            "/refresh/site-links/samza",
+            "/refresh/packet/samza",
+            "/refresh/list-activity/other",
+            "/refresh/list-activity/--rebuild",
+            "/refresh/list-activity/../x",
+            "/refresh/list-activity/samza/x",
+            "/refresh/list-activity/",
+            "/refresh/",
+            "/packet/list-activity/samza",
+        ):
+            self.assertEqual(self.post(path)[0], 404, path)
+        (self.root / "metrics/_cache/committees.json").write_text("not ready")
+        self.assertEqual(self.post("/refresh/list-activity/samza")[0], 404)
+        self.assertIsNone(self.status()["running"])
+
+    def test_one_run_at_a_time(self):
+        self.post("/refresh/list-activity/samza")
+        for path in ("/refresh/list-activity/samza", "/refresh/release-checks/kafka"):
+            code, state = self.post(path)
+            self.assertEqual((code, state["running"]["module"]), (409, "list-activity"))
+        self.end("list-activity")
+        self.assertEqual(self.post("/refresh/release-checks/kafka")[0], 202)
+
+    def test_many_clicks_at_once_start_one_run(self):
+        slow, popen = threading.Event(), S.subprocess.Popen
+
+        def start(*args, **kwargs):
+            slow.wait(0.2)  # time for the other clicks
+            return popen(*args, **kwargs)
+
+        with mock.patch.object(S.subprocess, "Popen", side_effect=start) as started:
+            clicks = [threading.Thread(target=self.refresh.start, args=("list-activity", "samza")) for _ in range(5)]
+            for c in clicks:
+                c.start()
+            for c in clicks:
+                c.join()
+        self.assertEqual(started.call_count, 1)
+
+    def test_the_reason_of_a_failure_is_kept(self):
+        self.post("/refresh/list-activity/samza")
+        self.assertEqual(self.end("list-activity", "no route")["ended"]["list-activity/samza"]["why"], "no route")
+
+    def test_the_console_says_what_was_refreshed(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            for why in ("", "no route"):
+                self.post("/refresh/list-activity/samza")
+                self.end("list-activity", why)
+                (self.top / "list-activity/end").unlink()
+        end, lines = time.monotonic() + 10, []
+        while len(lines) < 4 and time.monotonic() < end:
+            lines = [line.partition(" ")[2] for line in out.getvalue().splitlines()]
+        start, of = "Refreshing list-activity for samza", ": list-activity for samza"
+        self.assertEqual(lines, [start, f"Done{of}", start, f"Not complete{of}"])
+
+    def test_a_run_ends_with_the_server(self):
+        self.post("/refresh/list-activity/samza")
+        self.started("list-activity")
+        self.refresh.stop()
+        self.assertIsNotNone(self.refresh.process and self.refresh.process.returncode)
+        self.assertTrue((self.top / "list-activity/interrupted").exists())  # so it could note its waits
+        self.refresh.stop()
+
+
 class Start(unittest.TestCase):
+    def setUp(self):
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+            if hasattr(signal, name):
+                self.addCleanup(signal.signal, getattr(signal, name), signal.getsignal(getattr(signal, name)))
+
     def test_only_this_computer_can_reach_the_server(self):
         server = mock.MagicMock()
         server.return_value.serve_forever.side_effect = KeyboardInterrupt
@@ -279,6 +454,26 @@ class Start(unittest.TestCase):
         ):
             self.assertEqual(S.main(["--port", "8123", "--cache-dir", folder]), 0)
         self.assertEqual(server.call_args.args[0], ("127.0.0.1", 8123))
+
+    def test_every_way_to_stop_the_server_ends_a_run(self):
+        names = [n for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n)]
+        for name in names:
+
+            def told_to_stop(name=name):
+                os.kill(os.getpid(), getattr(signal, name))
+                time.sleep(5)
+
+            server = mock.MagicMock()
+            server.return_value.serve_forever.side_effect = told_to_stop
+            with (
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch.object(S, "ThreadingHTTPServer", server),
+                mock.patch.object(S, "Metrics"),
+                mock.patch.object(S, "Refresh") as refresh,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(S.main(["--cache-dir", folder]), 0, name)
+            refresh.return_value.stop.assert_called_once_with()
 
 
 if __name__ == "__main__":
