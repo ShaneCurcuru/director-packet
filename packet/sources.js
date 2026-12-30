@@ -52,6 +52,8 @@ const failed = (detail) => ({ ...missing(detail), failed: true });
 
 /** When the server last changed a file, for sources that carry no date of their own. */
 const changed = {};
+/** Why the server has only an old copy of a file. */
+const notRefreshed = {};
 
 async function json(url) {
   const r = await fetch(url);
@@ -60,6 +62,7 @@ async function json(url) {
   if (!r.ok) throw new Error(r.status === 502 && r.statusText ? r.statusText : `HTTP ${r.status}`);
   const day = new Date(r.headers.get("last-modified") ?? NaN);
   changed[url] = Number.isNaN(day.getTime()) ? null : day.toISOString().slice(0, 10);
+  notRefreshed[url] = r.headers.get("x-not-refreshed");
   return r.json();
 }
 
@@ -139,6 +142,19 @@ export function readCode(doc, id) {
 
 const metricsDate = (name) => changed[`${SOURCES.metrics}${name}`] ?? null;
 
+/** Why a metrics file is an old copy, or null. */
+export function oldCopy(name) {
+  const why = notRefreshed[`${SOURCES.metrics}${name}`];
+  return why ? `the newest copy could not be downloaded (${why})` : null;
+}
+
+/** What was read from a metrics file, with its date. An old copy is incomplete. */
+function fromMetrics(name, found) {
+  const old = oldCopy(name);
+  const dated = { ...found, asOf: metricsDate(name) };
+  return old && found.status !== "missing" ? { ...dated, status: "degraded", detail: [found.detail, old].filter(Boolean).join("; ") } : dated;
+}
+
 const readers = (id) => ({
   async reports() {
     const got = await moduleFile(`${SOURCES.reportHistory}${id}.json`, REPORT_HISTORY_SCHEMA, "Board reports have not been collected for this project");
@@ -147,13 +163,13 @@ const readers = (id) => ({
   },
   async roster() {
     const c = (await loadCommittees()).find((x) => x.id === id);
-    return c ? { ...readRoster(c), asOf: metricsDate("_cache/committees.json") } : missing("not in the committee list");
+    return c ? fromMetrics("_cache/committees.json", readRoster(c)) : missing("not in the committee list");
   },
-  releases: async () => ({ ...readReleases(await loadReleases(), id), asOf: metricsDate("_cache/releases.json") }),
-  lists: async () => ({ ...readLists(await json(`${SOURCES.metrics}${id}.json`), id), asOf: metricsDate(`${id}.json`) }),
+  releases: async () => fromMetrics("_cache/releases.json", readReleases(await loadReleases(), id)),
+  lists: async () => fromMetrics(`${id}.json`, readLists(await json(`${SOURCES.metrics}${id}.json`), id)),
   async code() {
     try {
-      return { ...readCode(await json(`${SOURCES.metrics}${id}_git.json`), id), asOf: metricsDate(`${id}_git.json`) };
+      return fromMetrics(`${id}_git.json`, readCode(await json(`${SOURCES.metrics}${id}_git.json`), id));
     } catch (e) {
       if (e.message !== "HTTP 404") throw e;
       return missing("no repositories in the metrics"); // normal for a project without them

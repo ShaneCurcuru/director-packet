@@ -61,13 +61,13 @@ test("a source that failed or is incomplete is named, with the reason", () => {
 });
 
 /** What the section says when each address that fits a pattern gives this answer: a document, or an HTTP status. */
-async function heard(t, answers) {
+async function heard(t, answers, load = loadEvidence) {
   t.mock.method(globalThis, "fetch", async (url) => {
-    const [, answer = 404] = answers.find(([pattern]) => pattern.test(url)) ?? [];
+    const [, answer = 404, why = ""] = answers.find(([pattern]) => pattern.test(url)) ?? [];
     const status = typeof answer === "number" ? answer : 200;
-    return { ok: status === 200, status, statusText: "", headers: new Headers({ "x-director-packet": "1" }), json: async () => answer };
+    return { ok: status === 200, status, statusText: "", headers: new Headers({ "x-director-packet": "1", "x-not-refreshed": why }), json: async () => answer };
   });
-  return mysteries(await loadEvidence("foo", "2026-12-24")).map((m) => `${m.what}. ${m.why}`);
+  return mysteries(await load("foo", "2026-12-24")).map((m) => `${m.what}. ${m.why}`);
 }
 const shared = [/_cache\/(committees|releases)/, { foo: {}, find: () => ({ id: "foo", roster: { kim: { name: "Kim", date: "2020-01-01" } } }) }];
 
@@ -84,4 +84,20 @@ test("a source that answers with an error, or marks its data as incomplete, is n
     "List mail: could not be read. HTTP 500",
     "Website links: could not be read. Whimsy could not read the site",
   ]);
+});
+
+test("an old copy of the metrics is named, because no new one could be downloaded", async (t) => {
+  const old = (pattern, doc) => [pattern, doc, "no route"];
+  const { loadEvidence: load } = await import("./sources.js?again"); // sources.js reads the shared files only once
+  assert.deepEqual(await heard(t, [old(...shared), old(/foo_git/, { source_status: { status: "degraded" } }),
+    old(/metrics\/foo\.json/, { source_status: { status: "n/a" } })], load), [
+    "PMC roster: incomplete. the newest copy could not be downloaded (no route)",
+    "Release catalog: incomplete. the newest copy could not be downloaded (no route)",
+    "Mailing list metrics: incomplete. the newest copy could not be downloaded (no route)",
+    "Code metrics: incomplete. comdev-metrics marks it as degraded; the newest copy could not be downloaded (no route)",
+  ]);
+});
+
+test("an old copy without data on the project stays missing", async (t) => {
+  assert.deepEqual(await heard(t, [shared, [/foo_git/, { source_status: { status: "n/a" } }, "no route"], [/metrics\/foo\.json/, { source_status: { status: "ok" } }]]), []);
 });

@@ -74,7 +74,7 @@ function codeFacts(e) {
   const c = e.code;
   if (c.status === "missing") return gone(c);
   const prs = c.prsOpened === undefined ? "" : ` ${count(c.prsOpened)} pull requests opened, ${count(c.prsMerged)} merged.`;
-  return `${counted(c.commits, "commit", "commits")} by ${counted(c.committers, "person", "people")} in the past 12 months${c.botCommits ? `, plus ${count(c.botCommits)} by bots` : ""}.${prs}${c.status === "degraded" ? " These numbers are incomplete." : ""}`;
+  return `${counted(c.commits, "commit", "commits")} by ${counted(c.committers, "person", "people")} in the past 12 months${c.botCommits ? `, plus ${count(c.botCommits)} by bots` : ""}.${prs}${c.status === "degraded" ? " These numbers may be incomplete." : ""}`;
 }
 
 function reviewFacts(e) {
