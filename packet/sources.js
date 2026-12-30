@@ -95,6 +95,8 @@ const metricsFile = (name) => (once[name] ??= json(`${SOURCES.metrics}_cache/${n
 
 export const loadCommittees = () => metricsFile("committees");
 export const loadReleases = () => metricsFile("releases");
+/** Whimsy's list of who reports when, or null. The server keeps it beside the metrics. */
+export const loadCommitteeInfo = () => json(`${SOURCES.metrics}committee-info.json`).catch(() => null);
 
 /** A Director's own limits, or the defaults. */
 export const loadSettings = () => readFile(SOURCES.settings, LIMITS);

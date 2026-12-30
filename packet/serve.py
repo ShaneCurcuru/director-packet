@@ -28,6 +28,10 @@ A plain web server would do, except for two things:
     12 hours later, or some minutes after a download that failed. X-Not-Refreshed tells the
     pages that a copy is old.
 
+When the server starts, it also asks in the background for the metrics of the projects that are due
+at the next Board meeting, so that their pages open without a wait. Who is due comes from Whimsy's
+public committee-info.json, kept beside the metrics. A page that waits for a file goes first.
+
 The Refresh buttons of a project page can start four collectors, for that project: see Refresh.
 
 Only the packet's own pages on this computer get an answer. A website that is open in the same
@@ -55,13 +59,14 @@ from urllib.parse import urlsplit
 
 from asf_access import Access, add_robots_option
 from cache_folder import TOP, add_cache_option, cache_folder
+from due_projects import COMMITTEE_INFO, due_at_next
 
 METRICS = "https://projects.apache.org/metrics/data/"
-HOST = urlsplit(METRICS).netloc
+INFO = "committee-info.json"  # the only file in the metrics folder that comes from Whimsy
 FILES = re.compile(r"_cache/(?:committees|releases)\.json|[a-z0-9-]+(?:_git)?\.json")
 RETRY = 300  # seconds before a failed download is tried again
 CURRENT = 12 * 3600  # seconds that a copy counts as current
-FIRST = ("_cache/committees.json", "_cache/releases.json")  # every page needs these
+FIRST = ("_cache/committees.json", "_cache/releases.json", INFO)  # the list of projects needs these
 USER_AGENT = "asf-director-packet/0.1"
 COLLECTED = {"report-history", "roster-changes", "list-activity", "release-checks", "site-links", "code-reviews"}
 PAGES = {"packet", "questions", "settings", *COLLECTED}  # folders of the packet: the pages also show code
@@ -74,7 +79,15 @@ REFRESHED = {  # what a page can start, and nothing else
     "release-checks": "release_checks.py",
 }
 PROJECT = re.compile(r"[a-z0-9][a-z0-9-]*")
-STOP = 5  # seconds that a collector gets to end when the server stops
+STOP = 5  # seconds that a collector, or a request, gets to end when the server stops
+
+
+def address(name: str) -> str:
+    return COMMITTEE_INFO if name == INFO else METRICS + name
+
+
+def host_of(name: str) -> str:
+    return urlsplit(address(name)).netloc
 
 
 class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
@@ -84,16 +97,23 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
 
 
 class Metrics:
-    """Copies of the comdev-metrics files. Each is asked for again when it is needed after CURRENT."""
+    """Copies of the comdev-metrics files, and of committee-info.json. Each is asked for again when it is
+    needed after CURRENT."""
 
-    def __init__(self, folder: Path, access: Access, clock=time.time):
+    def __init__(self, folder: Path, access: Access, clock=time.time, sleep=time.sleep):
         self.folder, self.access, self.clock = folder, access, clock  # a clock that goes on while the computer sleeps
         self.asked = {}  # file name -> (when, None or why there is no such file)
-        self.failed = {}  # file name, or HOST for all files -> (why, when to try again)
+        self.failed = {}  # file name, or host for all its files -> (why, when to try again)
         self.turn = threading.Lock()  # Access takes one request at a time
+        self.sleep = sleep
+        self.count = threading.Lock()  # for the next line
+        self.pages = 0  # how many pages wait for a file now
+        self.ahead = None  # when load_ahead() last started
 
     def refresh(self, name: str) -> str | None:
-        """Bring the copy up to date. Returns why that failed. An older copy then stays in use."""
+        """Bring the copy up to date, for a page. Returns why that failed. An older copy then stays in use."""
+        if name == FIRST[0] and self.ahead is not None and self.clock() - self.ahead >= CURRENT:
+            self.start_ahead()  # the server has run for a long time, and is used again
         if self._current(name):
             return self.asked[name][1]
         why, again = self._failure(name)
@@ -102,7 +122,46 @@ class Metrics:
         if why and (self.folder / name).exists():  # do not let the page wait for another failure
             threading.Thread(target=self._try, args=(name,), daemon=True).start()
             return why
-        return self._try(name)
+        with self.count:
+            self.pages += 1
+        try:
+            return self._try(name)
+        finally:
+            with self.count:
+                self.pages -= 1
+
+    def start_ahead(self) -> None:
+        self.ahead = self.clock()
+        threading.Thread(target=self.load_ahead, daemon=True).start()
+
+    def load_ahead(self) -> None:
+        """Ask for what the pages of the next meeting need, before anyone opens them."""
+        for name in FIRST:
+            self._quietly(name)
+        try:
+            due = due_at_next(json.loads((self.folder / INFO).read_bytes()))
+            known = {c["id"] for c in json.loads((self.folder / FIRST[0]).read_bytes())}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            print(f"Metrics are not loaded ahead: {e!r}", file=sys.stderr)
+            return
+        for project in due:
+            if project in known:
+                self._quietly(f"{project}.json")
+                self._quietly(f"{project}_git.json")
+
+    def _quietly(self, name: str) -> None:
+        """Ask for a file when no page waits for one. The host's wait is spent here and not in _try(), so that
+        a page that comes meanwhile does not have to wait for this request as well."""
+        while not self._current(name) and self.clock() >= self._failure(name)[1]:
+            wait = self.access.ready.get(host_of(name), 0.0) - self.access.clock()
+            if not self.pages and wait <= 0:
+                self._try(name)
+                return
+            self.sleep(min(max(wait, 0.1), 1.0))
+
+    def stop(self) -> None:
+        """Let a request end, so that it is written down when the host may be asked again. No other one starts."""
+        self.turn.acquire(timeout=STOP)
 
     def _current(self, name: str) -> bool:
         return name in self.asked and self.clock() - self.asked[name][0] < CURRENT
@@ -110,7 +169,8 @@ class Metrics:
     def _failure(self, name: str) -> tuple[str | None, float]:
         """Why the last download failed, of this file or of any if the host did not answer, and when to try again."""
         never = (None, float("-inf"))
-        return max(self.failed.get(name, never), self.failed.get(HOST, never), key=lambda failure: failure[1])
+        host = self.failed.get(host_of(name), never)
+        return max(self.failed.get(name, never), host, key=lambda failure: failure[1])
 
     def _try(self, name: str) -> str | None:
         with self.turn:
@@ -119,7 +179,8 @@ class Metrics:
                 return self.asked[name][1]
             if self.clock() < again:
                 return why
-            self._forget_failures()
+            host = host_of(name)
+            self._forget_failures(host)
             try:
                 self._download(name)
             except (OSError, ValueError, HTTPException) as e:
@@ -127,22 +188,22 @@ class Metrics:
                 if why == "HTTP 404" and name.endswith("_git.json"):  # normal for a project without repositories
                     self.asked[name] = (self.clock(), why)
                     return why
-                print(f"{METRICS}{name}: {why}", file=sys.stderr)
-                busy = self.access.ready.get(HOST, 0.0) - self.access.clock()  # as long as the host asked for
+                print(f"{address(name)}: {why}", file=sys.stderr)
+                busy = self.access.ready.get(host, 0.0) - self.access.clock()  # as long as the host asked for
                 one_file = isinstance(e, (HTTPError, ValueError))
-                self.failed[name if one_file else HOST] = (why, self.clock() + max(RETRY, busy))
+                self.failed[name if one_file else host] = (why, self.clock() + max(RETRY, busy))
                 return why
-            self.failed.pop(HOST, None)
+            self.failed.pop(host, None)
             self.failed.pop(name, None)
             self.asked[name] = (self.clock(), None)
             return None
 
-    def _forget_failures(self) -> None:
+    def _forget_failures(self, host: str) -> None:
         """Access gives up on a host for one run of a collector, but this server can run for days.
         It still waits as long as the host asked."""
-        self.access.away.pop(HOST, None)
-        if isinstance(self.access.robots.get(HOST), str):  # robots.txt could not be read
-            del self.access.robots[HOST]
+        self.access.away.pop(host, None)
+        if isinstance(self.access.robots.get(host), str):  # robots.txt could not be read
+            del self.access.robots[host]
 
     def _download(self, name: str) -> None:
         path = self.folder / name
@@ -150,7 +211,7 @@ class Metrics:
         if path.exists():
             headers["If-Modified-Since"] = formatdate(path.stat().st_mtime, usegmt=True)
         try:
-            answer = self.access.open(METRICS + name, headers)
+            answer = self.access.open(address(name), headers)
         except HTTPError as e:
             if e.code == 304:
                 return
@@ -348,13 +409,14 @@ def main(argv=None) -> int:
     for name in ("SIGTERM", "SIGHUP"):  # being told to stop, and a closed terminal, end a run like Ctrl+C
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), signal.default_int_handler)
-    threading.Thread(target=lambda: [metrics.refresh(name) for name in FIRST], daemon=True).start()
+    metrics.start_ahead()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print()
     finally:
         refresh.stop()
+        metrics.stop()
     return 0
 
 

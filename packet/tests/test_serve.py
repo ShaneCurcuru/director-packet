@@ -28,6 +28,7 @@ import urllib.request
 from email.message import Message
 from functools import partial
 from http.server import BaseHTTPRequestHandler
+from itertools import pairwise
 from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError
@@ -277,6 +278,134 @@ class Serve(Local):
         for path in ("/cache/metrics/x.html", "/cache/metrics/_cache/other.json", "/cache/metrics/a/b.json"):
             self.assertEqual(self.code(path), 404)
         self.assertEqual(self.asked, [])
+
+
+class Ahead(Local):
+    """Files that the server asks for before a page needs them."""
+
+    def setUp(self):
+        super().setUp()
+        quarter = ["January", "April", "July", "October"]
+        committees = {
+            "samza": quarter,
+            "age": ["Next month: missing in December", "February"],
+            "kafka": ["February"],
+            "tooling": ["Every month"],  # not in the metrics
+        }
+        info = {
+            "nextBoardMeetings": {"Next": {"iso8601": "2027-01-20T22:00:00Z"}},
+            "committees": {i: {"report": r} for i, r in committees.items()},
+        }
+        self.files = {
+            "_cache/committees.json": json.dumps([{"id": i} for i in ("age", "kafka", "samza")]).encode(),
+            "_cache/releases.json": b"{}",
+            S.COMMITTEE_INFO: json.dumps(info).encode(),
+            **{name: b"{}" for name in ("samza.json", "samza_git.json", "age.json", "kafka.json")},
+        }
+        self.metrics = self.new_metrics()
+
+    def new_metrics(self, during=lambda: None):
+        def sleep(seconds):
+            during()
+            self.now += seconds
+
+        access = Access("asf-test", send=self.send, clock=lambda: self.now, sleep=sleep, shared=None)
+        return S.Metrics(self.root / "metrics", access, clock=lambda: self.now, sleep=sleep)
+
+    def names(self):
+        return [name for name, _ in self.asked if "robots" not in name]
+
+    def test_the_projects_due_at_the_next_meeting(self):
+        self.metrics.load_ahead()
+        due = ["age.json", "age_git.json", "samza.json", "samza_git.json"]
+        self.assertEqual(self.names(), [*S.FIRST[:2], S.COMMITTEE_INFO, *due])
+        self.assertTrue((self.root / "metrics/committee-info.json").exists())
+        self.asked.clear()
+        for name in due:
+            self.metrics.refresh(name)
+        self.assertEqual(self.asked, [])
+
+    def test_the_waits_stay(self):
+        times, send = [], self.send
+
+        def timed(url, *args):
+            if url.startswith(S.METRICS):
+                times.append(self.now)
+            return send(url, *args)
+
+        self.send = timed
+        self.new_metrics().load_ahead()
+        self.assertEqual(len(times), 6)
+        self.assertGreaterEqual(min(b - a for a, b in pairwise(times)), 2.39)
+
+    def test_a_page_goes_first(self):
+        def during():
+            if self.names()[-1:] == ["age.json"] and not self.metrics.pages:
+                self.metrics.refresh("kafka.json")
+
+        self.metrics = self.new_metrics(during)
+        self.metrics.load_ahead()
+        self.assertEqual(self.names()[3:6], ["age.json", "kafka.json", "age_git.json"])
+
+    def test_nothing_is_asked_for_while_a_page_waits(self):
+        self.metrics.load_ahead()
+        self.asked.clear()
+        seen, self.metrics.pages = [], 1
+
+        def sleep(seconds):
+            seen.append(self.names())
+            self.now += seconds
+            self.metrics.pages = int(len(seen) < 50)
+
+        self.now += S.CURRENT
+        self.metrics.sleep = sleep
+        self.metrics._quietly("samza.json")
+        self.assertEqual((seen, self.names()), ([[]] * 50, ["samza.json"]))
+
+    def test_without_the_list_of_who_is_due_nothing_else_is_loaded(self):
+        for answer in (None, b"[]", b'{"nextBoardMeetings": {}}'):
+            self.files.pop(S.COMMITTEE_INFO, None)
+            if answer:
+                self.files[S.COMMITTEE_INFO] = answer
+            self.asked.clear()
+            self.now += S.CURRENT
+            with contextlib.redirect_stderr(io.StringIO()) as said:
+                self.new_metrics().load_ahead()
+            self.assertEqual(self.names(), [*S.FIRST[:2], S.COMMITTEE_INFO], answer)
+            self.assertIn("not loaded ahead", said.getvalue())
+
+    def test_a_host_that_does_not_answer_is_left_alone(self):
+        self.metrics.load_ahead()
+        self.metrics, self.problem = self.new_metrics(), OSError("no route")
+        self.asked.clear()
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.metrics.load_ahead()
+        self.assertEqual(self.names(), [S.FIRST[0], S.COMMITTEE_INFO])  # one for each host
+
+    def test_a_server_in_use_the_next_day_loads_them_again(self):
+        self.metrics.refresh(S.FIRST[0])
+        with mock.patch.object(self.metrics, "start_ahead", wraps=self.metrics.start_ahead) as load:
+            self.metrics.load_ahead = lambda: None
+            self.now += S.CURRENT + 1
+            self.metrics.refresh(S.FIRST[0])
+            self.assertEqual(load.call_count, 0)  # only main() starts it
+            self.metrics.start_ahead()
+            self.metrics.refresh(S.FIRST[0])
+            self.now += S.CURRENT + 1
+            for _ in range(2):
+                self.metrics.refresh(S.FIRST[0])
+            self.assertEqual(load.call_count, 2)
+
+    def test_a_request_ends_before_the_server_does(self):
+        self.slow = threading.Event()
+        page = threading.Thread(target=self.metrics.refresh, args=("samza.json",))
+        page.start()
+        while not self.metrics.turn.locked():
+            time.sleep(0.01)
+        threading.Timer(0.2, self.slow.set).start()
+        self.metrics.stop()
+        self.assertEqual(self.names(), ["samza.json"])
+        self.assertGreater(self.metrics.access.ready["projects.apache.org"], 0)
 
 
 # Stands in for a collector: writes down its options, and ends when the test says so.
