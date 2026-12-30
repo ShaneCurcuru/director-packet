@@ -30,6 +30,7 @@ export const SOURCE_NAMES = {
   people: ["chair and roster log", "Chair log"],
   website: ["website links", "Web links"],
   releaseChecks: ["release checks", "Votes, files"],
+  channels: ["published versions", "Packages"],
 };
 
 const STATES = {

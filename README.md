@@ -54,6 +54,7 @@ Start with `report-history`, which feeds more checks than any other source. The 
 | `python3 site-links/site_links.py` | All projects | A few minutes |
 | `python3 list-activity/list_activity.py --group 1` | One reporting group | An hour or more the first time |
 | `python3 release-checks/release_checks.py --group 1` | One reporting group | An hour or more the first time |
+| `python3 release-channels/release_channels.py --group 1` | One reporting group. Needs a GitHub sign-in | About 20 minutes |
 | `python3 code-reviews/code_reviews.py --group 1` | One reporting group. Needs a GitHub sign-in | Depends on the number of pull requests |
 
 - Group 1 reports in January, April, July and October. Group 2 starts in February, and
@@ -105,6 +106,7 @@ The checks use limits, such as five years with the same chair. To use your own, 
 | Release votes, signatures and checksums, usual gap between releases | [Apache Trusted Releases](https://releases.apache.org/) (ATR), and the list archives for votes | `release-checks/` |
 | Links on project websites | Whimsy's daily scan, and the homepages | `site-links/` |
 | How many people review code | GitHub | `code-reviews/` |
+| Versions published outside apache.org | GitHub, PyPI, npm and crates.io | `release-channels/` |
 
 ## Limits
 
@@ -161,6 +163,7 @@ and `settings.js`, and that modules have copies of the two files in `access/`.
 | [`release-checks/`](release-checks/README.md) | Follows release votes and checks release files |
 | [`site-links/`](site-links/README.md) | Checks the website links that ASF policy asks for |
 | [`code-reviews/`](code-reviews/README.md) | Counts code reviewers on GitHub |
+| [`release-channels/`](release-channels/README.md) | Lists versions published on GitHub, PyPI, npm and crates.io |
 | `access/` | The rules above, and the place of the cache, as code |
 | [`design/`](design/DESIGN.md) | Colors, type and layout. Evidence labels have [their own design](packet/evidence/DESIGN.md) |
 | [`upstream/`](upstream/README.md) | Fixes proposed to other ASF projects |

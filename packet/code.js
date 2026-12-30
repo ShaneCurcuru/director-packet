@@ -38,6 +38,7 @@ const READERS = {
   code: [{ file: "packet/sources.js", name: "readCode" }],
   activity: [{ file: MAIL, name: "build_output" }],
   releaseChecks: [{ file: CHECKS, name: "update_project" }],
+  channels: [{ file: "release-channels/release_channels.py", name: "find_packages" }],
   reviews: [{ file: "code-reviews/code_reviews.py", name: "digest" }],
   people: [{ file: ROSTERS, name: "build_output" }],
   website: [{ file: "site-links/site_links.py", name: "judge" }],

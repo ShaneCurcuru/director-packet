@@ -30,6 +30,7 @@ export const SOURCES = {
   listActivity: cached("list-activity"),
   releaseChecks: cached("release-checks"),
   codeReviews: cached("code-reviews"),
+  channels: cached("release-channels"),
   rosterChanges: cached("roster-changes"),
   siteLinks: cached("site-links"),
   metrics: cached("metrics"),
@@ -40,6 +41,7 @@ export const SOURCES = {
 const REPORT_HISTORY_SCHEMA = 1;
 const LIST_ACTIVITY_SCHEMA = 1;
 const CODE_REVIEWS_SCHEMA = 1;
+const CHANNELS_SCHEMA = 1;
 const RELEASE_CHECKS_SCHEMA = 1;
 const ROSTER_CHANGES_SCHEMA = 1;
 const SITE_LINKS_SCHEMA = 1;
@@ -180,6 +182,7 @@ const readers = (id) => ({
   },
   activity: () => moduleFile(`${SOURCES.listActivity}${id}.json`, LIST_ACTIVITY_SCHEMA, "list mail has not been collected for this project"),
   reviews: () => moduleFile(`${SOURCES.codeReviews}${id}.json`, CODE_REVIEWS_SCHEMA, "reviews have not been collected for this project"),
+  channels: () => moduleFile(`${SOURCES.channels}${id}.json`, CHANNELS_SCHEMA, "published versions have not been collected for this project"),
   people: () => moduleFile(`${SOURCES.rosterChanges}${id}.json`, ROSTER_CHANGES_SCHEMA, "chair and roster changes have not been collected for this project"),
   website: () => moduleFile(`${SOURCES.siteLinks}${id}.json`, SITE_LINKS_SCHEMA, "website links have not been collected for this project"),
   releaseChecks: () => moduleFile(`${SOURCES.releaseChecks}${id}.json`, RELEASE_CHECKS_SCHEMA, "release checks have not been collected for this project"),

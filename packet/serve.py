@@ -62,7 +62,15 @@ RETRY = 300  # seconds before a failed download is tried again
 CURRENT = 12 * 3600  # seconds that a copy counts as current
 FIRST = ("_cache/committees.json", "_cache/releases.json")  # every page needs these
 USER_AGENT = "asf-director-packet/0.1"
-COLLECTED = {"report-history", "roster-changes", "list-activity", "release-checks", "site-links", "code-reviews"}
+COLLECTED = {
+    "report-history",
+    "roster-changes",
+    "list-activity",
+    "release-checks",
+    "release-channels",
+    "site-links",
+    "code-reviews",
+}
 PAGES = {"packet", "questions", "settings", *COLLECTED}  # folders of the packet: the pages also show code
 CACHED = {"metrics", *COLLECTED}  # folders of the cache
 HOSTS = {"localhost", "127.0.0.1"}
