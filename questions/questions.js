@@ -571,24 +571,25 @@ export const RULES = [
     },
   },
   {
-    id: "unanswered-users", area: "Mailing lists", needs: ["lists"],
+    id: "unanswered-users", area: "Mailing lists", needs: ["activity"],
     expects: "Most user list threads get a reply",
     asks: ["Are users getting answers, here or somewhere else?"],
     about: "Users who get no answer tend to leave, and answering them is a common way for new people to get involved.",
-    how: (t) => `Counts the user list threads started in the last three full months that had no reply by the end of their month. ${Math.round(t.unansweredShare * 100)}% or more raises the question. With fewer than ${t.unansweredThreads} threads, the answer is unknown.`,
+    how: (t) => `Counts the user list threads started by people in the last three full months that nobody else has answered. It leaves out announcements, votes and security advisories, which need no answer. It does not use the metrics when list mail was not collected, because those count them all. ${Math.round(t.unansweredShare * 100)}% or more raises the question. With fewer than ${t.unansweredThreads} threads, the answer is unknown.`,
     check(e, t) {
       const months = fullMonths(e.today);
+      const { user_threads: by, checked, source } = e.activity.doc;
+      if (!by) return { unknown: "List mail was collected before user threads were counted. Run list-activity again." };
+      if (!holds(checked, months)) return { unknown: `List mail was collected on ${checked}, before ${months.at(-1)} was over. Run list-activity again.` };
       const total = { threads: 0, unanswered: 0 };
-      for (const l of list(e, "user", "users")) {
-        for (const m of months) {
-          total.threads += l.replies_by_month?.[m]?.threads ?? 0;
-          total.unanswered += l.replies_by_month?.[m]?.unanswered ?? 0;
-        }
+      for (const m of months) {
+        total.threads += by[m]?.threads ?? 0;
+        total.unanswered += by[m]?.unanswered ?? 0;
       }
       if (total.threads < t.unansweredThreads) return { unknown: `Only ${plural(total.threads, "user list thread")} in three months, too few to judge.` };
-      const because = `${total.unanswered} of ${total.threads} user list threads started from ${months[0]} to ${months.at(-1)} had no reply by the end of their month.`;
-      if (total.unanswered / total.threads < t.unansweredShare) return { met: because, sources: [e.lists.source] };
-      return { question: "Are users getting answers, here or somewhere else?", because, sources: [e.lists.source] };
+      const because = `${total.unanswered} of ${total.threads} user list threads started from ${months[0]} to ${months.at(-1)} had no reply from anyone else by ${checked}. Announcements, votes and security advisories are left out.`;
+      if (total.unanswered / total.threads < t.unansweredShare) return { met: because, sources: [source] };
+      return { question: "Are users getting answers, here or somewhere else?", because, sources: [source] };
     },
   },
   {

@@ -231,6 +231,49 @@ def find_threads(messages: list[dict], project: str) -> list[dict]:
     return sorted(out, key=lambda t: t["last"], reverse=True)
 
 
+# --- Threads on user lists ---
+
+USER_LIST = re.compile(r"^users?$")
+# Mail that nobody is expected to answer.
+NOTICE = re.compile(
+    r"^\[(?:ann|announce(?:ment)?|advisory|security|vote|results?|cancel(?:led)?|newsletter|cfp)\b"
+    r"|^announc(?:e(?:ment)?|ing)\b|\bCVE-\d{4}-\d+"
+    r"|^(?:the )?(?:release of )?apache [^?]{2,80}\b(?:is |are )?(?:now )?(?:released|available)\W*$"
+    r"|\bcall for (?:papers|presentations|speakers)\b",
+    re.I,
+)
+
+
+def user_threads(messages: list[dict]) -> dict[str, dict]:
+    """Threads that people started on user lists, by month: how many, how many nobody else
+    has answered, and how many ``notices`` were left out of both, such as announcements."""
+    threads = {}
+    for m in sorted(messages, key=lambda m: m["at"]):
+        if not USER_LIST.search(m["list"]):
+            continue
+        subject = bare_subject(m["subject"])
+        reply = subject != " ".join(m["subject"].split())
+        t = threads.get(subject.lower())
+        if t:
+            t["names"].add(name_key(m["name"]))
+        else:  # a reply without its first mail belongs to an older thread, or another list
+            threads[subject.lower()] = {
+                "month": None if reply else m["at"][:7],
+                "notice": bool(NOTICE.search(subject)),
+                "names": {name_key(m["name"])},
+            }
+    out = {}
+    for t in threads.values():
+        if t["month"]:
+            row = out.setdefault(t["month"], {"threads": 0, "unanswered": 0, "notices": 0})
+            if t["notice"]:
+                row["notices"] += 1
+            else:
+                row["threads"] += 1
+                row["unanswered"] += len(t["names"]) == 1
+    return out
+
+
 # --- Months ---
 
 
@@ -341,6 +384,7 @@ def build_output(pid: str, committee: dict, cache: dict, status: str, today: dat
         if roster
         else None,
         "threads": find_threads(messages, committee.get("name", pid)),
+        "user_threads": user_threads(messages),
     }
 
 
