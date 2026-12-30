@@ -50,6 +50,7 @@ import urllib.request
 from collections import namedtuple
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
@@ -175,9 +176,12 @@ _opener = urllib.request.build_opener(_NoRedirect)
 
 
 def _send(url: str, headers: dict, timeout: float) -> Answer:
-    """One request. Raises HTTPError for anything but 2xx, redirects included."""
-    with _opener.open(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
-        return Answer(url, r.status, {k.lower(): v for k, v in r.headers.items()}, r.read())
+    """One request. Raises HTTPError for anything but 2xx, redirects included, or another OSError."""
+    try:
+        with _opener.open(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+            return Answer(url, r.status, {k.lower(): v for k, v in r.headers.items()}, r.read())
+    except HTTPException as e:  # not an OSError, so it would stop a collector
+        raise OSError(f"the answer was cut off or broken: {e!r}") from e
 
 
 class Access:
@@ -329,9 +333,7 @@ class Access:
                 wait = RETRY_AFTER if asked is None else asked
                 if left and wait * LONGER <= LONGEST_WAIT:
                     continue
-                self.away[host] = (
-                    f"{host} is busy (HTTP {e.code}) and asked for a pause, so it is left alone for this run"
-                )
+                self.away[host] = f"{host} is busy (HTTP {e.code}) and asked for a pause, so it is left alone for now"
                 raise NotAllowedError(self.away[host]) from e
             finally:
                 self.done(host, wait)
