@@ -241,6 +241,10 @@ class People(unittest.TestCase):
         m = minutes(reports=[report("2026-01-21", "x", [{"kind": "pmc", "name": "Kim Lee", "date": "2062-01-03"}])])
         self.assertEqual(R.joined(m, None), [])
 
+    def test_impossible_date_is_left_out(self):
+        text = "- Kim Lee was added to the PMC on 2026-06-31\n- Pat Roe was added to the PMC on 2026-06-30"
+        self.assertEqual([a["name"] for a in R.parse_additions(text)], ["Pat Roe"])
+
     def test_departures(self):
         got = R.snapshot_changes(
             snapshot("2026-12-01"),
