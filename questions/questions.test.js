@@ -241,6 +241,22 @@ test("one reviewer", () => {
   assert.equal(label(healthy({ reviews: reviews(12, 1) }), "few-reviewers"), "not-met");
   assert.equal(label(healthy({ reviews: reviews(12, 4) }), "few-reviewers"), "met");
   assert.equal(label(healthy({ reviews: reviews(3, 1) }), "few-reviewers"), "unknown");
+  const bots = reviews(15, 1);
+  Object.assign(bots.doc, { by_people: 4, by_people_reviewed: 4 }); // as in Helix: the other 11 are Dependabot's
+  assert.equal(label(healthy({ reviews: bots }), "few-reviewers"), "unknown");
+});
+
+test("who merges, and whether anyone else looked", () => {
+  const merged = (merges) => healthy({ reviews: { status: "ok", doc: { merged: 40, read: 40, reviewed: 9, reviewers: 4, covers: { from: "a", to: "b" }, source: "https://g/", merges } } });
+  const label = (e, id) => ask(e).evidence.find((r) => r.id === id).status;
+  const one = merged({ by_people: 20, mergers: 3, mergers_for_half: 1, own: 15, own_unreviewed: 10 });
+  assert.equal(label(one, "few-mergers"), "not-met");
+  assert.equal(label(one, "unreviewed-merges"), "not-met");
+  const many = merged({ by_people: 20, mergers: 6, mergers_for_half: 2, own: 15, own_unreviewed: 9 });
+  assert.equal(label(many, "few-mergers"), "met");
+  assert.equal(label(many, "unreviewed-merges"), "met");
+  for (const e of [merged(undefined), merged({ by_people: 9, mergers: 1, mergers_for_half: 1, own: 9, own_unreviewed: 9 })])
+    for (const id of ["few-mergers", "unreviewed-merges"]) assert.equal(label(e, id), "unknown");
 });
 
 // --- The "scanning questions" page shows these texts, so they must keep up with the code. ---
