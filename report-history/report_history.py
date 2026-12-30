@@ -327,6 +327,7 @@ def board_issue(text: str) -> dict | None:
             re.match(r"\s*#+ ?\S", line)
             or (line.strip() and re.fullmatch(r"\s*[=~-]{3,}\s*", under))
             or re.fullmatch(r"\s*[A-Z][A-Za-z /&]{2,40}:\s*", line)
+            or re.match(r"\s*(?:membership data|project (?:activity|status)|community health)\s*:", line, re.I)
         ):
             break
         if not re.fullmatch(r"\s*[=~-]{3,}\s*", line):
