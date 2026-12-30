@@ -19,6 +19,7 @@ import sys
 import tempfile
 import unittest
 from datetime import date
+from http.client import IncompleteRead
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
@@ -122,6 +123,30 @@ class Update(unittest.TestCase):
                 self.run_with(problem)["detail"],
                 f"not all reviews could be read ({words}); read 0 of 1 merged pull requests",
             )
+
+    def test_an_unexpected_answer_keeps_the_old_data(self):
+        self.run_with([pull("kim", "ann")])
+        cache = json.loads((self.dir / "_cache/foo.json").read_text())
+        for problem in (KeyError("search"), IndexError("no rows"), IncompleteRead(b"{")):
+            del cache["months"]["foo|2026-11"]
+            cache["months"]["foo|2026-10"] = {"merged": 1, "merged_read": 1, "reviewed": 1, "reviewers": {"ann": 1}}
+            (self.dir / "_cache/foo.json").write_text(json.dumps(cache))
+            with self.subTest(problem=problem):
+                doc = self.run_with(problem)
+                self.assertEqual((doc["status"], doc["reviewed"]), ("degraded", 1))
+                self.assertIn("unexpected answer", doc["detail"])
+            cache["months"]["foo|2026-11"] = {}
+
+    def test_odd_data_stops_only_its_own_project(self):
+        good = dict(self.metrics)
+        for bad in ([], {**good, "active_repos": ["foo"]}):
+            self.metrics = bad
+            self.assertIsNone(self.run_with([]))
+        self.metrics = good
+        self.assertIsNone(self.run_with([{**pull("kim", "ann"), "author": "kim"}]))
+        page = {"issueCount": None, "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}
+        self.assertIsNone(C.update_project("foo", self.dir, lambda url: good, lambda q, after: page, TODAY))
+        self.assertEqual(self.run_with([pull("kim", "ann")])["merged"], 1)
 
     def test_projects_without_github_are_missing_not_zero(self):
         self.metrics = {"vcs": "svn"}
