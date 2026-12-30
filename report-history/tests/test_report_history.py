@@ -148,6 +148,10 @@ class Rules(unittest.TestCase):
         self.assertEqual(R.find_themes("incubator", text), [])
         self.assertEqual(R.find_themes("foo", "## Description:\nHome for a lack of committers."), [])
 
+    def test_board_issue_stops_at_a_section_with_text_on_its_line(self):  # as Apache Doris wrote it
+        got = R.board_issue("Issues for the board: No\n\nMembership Data: Foo was founded 2022-06-15")
+        self.assertEqual(got, {"raised": False, "words": "No"})
+
     def test_board_issue(self):
         def words(s):
             return R.board_issue(f"Current project status: Ongoing\n{s}\n\n## Membership Data:\nx")
