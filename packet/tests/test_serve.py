@@ -298,6 +298,8 @@ class Buttons(Local):
 
     def setUp(self):
         super().setUp()
+        # main() does this too. The tests can run in the background, where SIGINT is ignored.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
         self.top = self.root.parent
         for module, script in S.REFRESHED.items():
             (self.top / module).mkdir()
@@ -474,6 +476,26 @@ class Start(unittest.TestCase):
             ):
                 self.assertEqual(S.main(["--cache-dir", folder]), 0, name)
             refresh.return_value.stop.assert_called_once_with()
+
+    def test_a_server_in_the_background_can_still_interrupt_a_run(self):
+        """A script starts it with SIGINT ignored, and every collector would inherit that."""
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        seen = []
+
+        def serve():
+            seen.append(signal.getsignal(signal.SIGINT))
+            raise KeyboardInterrupt
+
+        server = mock.MagicMock()
+        server.return_value.serve_forever.side_effect = serve
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(S, "ThreadingHTTPServer", server),
+            mock.patch.object(S, "Metrics"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            S.main(["--cache-dir", folder])
+        self.assertEqual(seen, [signal.default_int_handler])
 
 
 if __name__ == "__main__":
