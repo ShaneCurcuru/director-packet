@@ -69,7 +69,9 @@ PUBLISH_DAYS = 90  # a release belongs to a vote if published within this many d
 GAP_YEARS = 5  # releases considered for the usual gap
 SAME_RELEASE_DAYS = 7  # releases this close together count as one
 MIN_GAPS = 4  # fewer gaps than this give no "usual"
-RECHECK_DAYS = 90  # files of a release with nothing missing are read again after this
+RECHECK_DAYS = 20  # a run for many projects looks at files that lacked something again after this
+WHOLE_DAYS = 30  # and reads the whole list of releases again after this
+WHOLE_DAYS_ONE = 90  # the same for --project, so that a Refresh button is quick
 FULL_MAILS = 5  # mails by the caller of an unfinished vote that are read in full
 FILES_NAMED = 5  # files named for each release; the count covers all
 USER_AGENT = "asf-release-checks/0.1"
@@ -617,12 +619,15 @@ def votes_part(cache: dict, pid: str, released: list[tuple], catalog_date: date 
     }
 
 
-def settled(old: dict | None, today: date) -> bool:
-    """True if the files of a release need no new look."""
+def settled(old: dict | None, today: date, recheck: int | None) -> bool:
+    """True if the files of a release need no new look. They do not change once they are complete.
+    If something was missing, or only the catalog says that the release is archived, look again
+    after ``recheck`` days, or never if that is None."""
     if not old:
         return False
-    age = (today - day(old["read"])).days
-    return age == 0 or (not any(old["problems"].values()) and age < RECHECK_DAYS)
+    if (old["current"] and not any(old["problems"].values())) or recheck is None:
+        return True
+    return (today - day(old["read"])).days < recheck
 
 
 def read_catalogs(components: set[str], pid: str, fetch) -> dict[str, dict]:
@@ -639,32 +644,39 @@ def read_catalogs(components: set[str], pid: str, fetch) -> dict[str, dict]:
     return catalogs
 
 
-def check_listed(known: dict, pid: str, listed: list[tuple], fetch, today: date) -> tuple[dict, int, int]:
+def check_listed(
+    known: dict, pid: str, listed: list[tuple], fetch, today: date, recheck: int | None
+) -> tuple[dict, int, int]:
     """(checked releases by name, how many were never read, how many could not be read now)."""
     checked, unread, failed = {}, 0, 0
-    catalogs = read_catalogs({c for c, v in listed if not settled(known.get(f"{c}/{v}"), today)}, pid, fetch)
+    catalogs = read_catalogs({c for c, v in listed if not settled(known.get(f"{c}/{v}"), today, recheck)}, pid, fetch)
     for component, version in listed:
         key = f"{component}/{version}"
         old = known.get(key)
-        if settled(old, today):
+        done = settled(old, today, recheck)
+        # An answer has all versions of a component, so it also says which older ones are archived now.
+        found = catalogs.get(component, {}).get(version)
+        if done and old and not found:
             checked[key] = old
         elif component not in catalogs:
             failed += 1
             unread += not old
             if old:
                 checked[key] = old
-        elif found := catalogs[component].get(version):
+        elif found:
             try:
                 checked[key] = {**check_release(found), "read": today.isoformat()}
             except (ValueError, KeyError) as e:
                 print(f"  {pid} {key}: {e}", file=sys.stderr)
-                failed, unread = failed + 1, unread + 1
+                failed, unread = failed + 1, unread + (not old)
+                if old:
+                    checked[key] = old
         else:
             unread += 1  # listed, but without a list of files
     return checked, unread, failed
 
 
-def files_part(cache: dict, pid: str, listed: list[tuple] | None, fetch, today: date) -> dict:
+def files_part(cache: dict, pid: str, listed: list[tuple] | None, fetch, today: date, recheck: int | None) -> dict:
     """The files of every current release. ``listed`` is [(component, version)] from
     ATR's list of releases, or None if that could not be read."""
     if listed is None:
@@ -672,7 +684,7 @@ def files_part(cache: dict, pid: str, listed: list[tuple] | None, fetch, today: 
             why = "the release catalog could not be read"
             return {**old, "status": "degraded", "detail": why} if old["packages"] else old
         return {"status": "missing", "detail": "the release catalog could not be read"}
-    checked, unread, failed = check_listed(cache.get("releases", {}), pid, listed, fetch, today)
+    checked, unread, failed = check_listed(cache.get("releases", {}), pid, listed, fetch, today, recheck)
     cache["releases"] = checked
     current = {k: c for k, c in checked.items() if c["current"]}
     packages = sum(c["packages"] for c in current.values())
@@ -696,6 +708,7 @@ def files_part(cache: dict, pid: str, listed: list[tuple] | None, fetch, today: 
             {
                 "release": k.replace("/", " "),
                 "released": c["released"],
+                "checked": c["read"],
                 "count": len(c["problems"][problem]),
                 "files": c["problems"][problem][:FILES_NAMED],
                 "source": f"{CATALOG}{urllib.parse.quote(k)}/",
@@ -722,10 +735,18 @@ def read_json(path: Path) -> dict | None:
 
 
 def update_project(
-    pid: str, name: str, releases, data_dir: Path, fetch, today: date, catalog_date: date | None
+    pid: str,
+    name: str,
+    releases,
+    data_dir: Path,
+    fetch,
+    today: date,
+    catalog_date: date | None,
+    recheck: int | None = RECHECK_DAYS,
 ) -> dict:
     """Refresh one project and write its file. ``releases`` is what atr_index() has for
-    it, or None if ATR could not be read. ``catalog_date`` is how new that list is."""
+    it, or None if ATR could not be read. ``catalog_date`` is how new that list is.
+    For ``recheck``, see settled()."""
     released = None if releases is None else releases["released"]
     head: dict = {"schema": SCHEMA, "module": "release-checks", "project": pid, "name": name}
     if pid in NO_RELEASES:
@@ -749,7 +770,7 @@ def update_project(
             "newest": (catalog_date or today).isoformat(),
         }
     dated = cache.get("released")
-    files = files_part(cache, pid, releases and releases["current"], fetch, today)
+    files = files_part(cache, pid, releases and releases["current"], fetch, today, recheck)
     # Files written before 2026-12-27 have no votes from ATR.
     rows = [tuple([*r, None, None][:5]) for r in dated["list"]] if dated else []
     votes = votes_part(cache, pid, rows, day(dated["newest"]) if dated else None, fetch, today)
@@ -790,43 +811,56 @@ def update_project(
     return doc
 
 
-def atr_index(fetch, data_dir: Path, today: date) -> dict[str, dict]:
+def atr_rows(page: dict, owner: dict) -> dict[tuple, list]:
+    """What we keep of a page of ATR's list, by (component, version)."""
+    return {
+        (r["project_key"], r["version"]): [
+            owner[r["project_key"]],
+            r["project_key"],
+            r["version"],
+            (r["released"] or "")[:10],
+            bool(r["is_archived"]),
+            (r["vote_resolved"] or "")[:10] or None,
+            r["vote_thread_url"],
+        ]
+        for r in page["data"]
+    }
+
+
+def atr_index(fetch, data_dir: Path, today: date, whole_days: int = WHOLE_DAYS) -> dict[str, dict]:
     """Every release that ATR knows, old ones included, by committee:
 
         {committee: {"released": [(component, version, date, vote resolved, vote thread)],
                      "current": [(component, version)]}}
 
-    That takes about 30 requests, so a copy is kept and used for the rest of the day."""
+    A copy is kept, and used for the rest of the day. On a later day, the first page is enough: it has the
+    newest releases, and the number of all. If that number does not fit, or the last reading of all pages is
+    ``whole_days`` old, all are read again, which takes about 30 requests."""
     path = data_dir / "_cache" / "_atr.json"
     kept = read_json(path)
     if not kept or kept.get("read") != today.isoformat():
         owner = {p["key"]: p["committee_key"] for p in fetch(f"{ATR}api/projects/list")["projects"]}
-        found, total, start = {}, 1, 0
-        while start < total:
-            page = fetch(f"{ATR}api/releases/list?phase=release&limit={ATR_ROWS}&offset={start}")
-            total = total if start else page["count"]
-            if not page["data"]:
-                break
-            start += len(page["data"])
-            # A release that is published meanwhile moves the others down, so some come twice.
-            found.update((r["key"], r) for r in page["data"])
-        if len(found) < total:
-            raise ValueError(f"incomplete answer: {len(found)} of {total} releases")
-        kept = {
-            "read": today.isoformat(),
-            "rows": [
-                [
-                    owner[r["project_key"]],
-                    r["project_key"],
-                    r["version"],
-                    (r["released"] or "")[:10],
-                    bool(r["is_archived"]),
-                    (r["vote_resolved"] or "")[:10] or None,
-                    r["vote_thread_url"],
-                ]
-                for r in found.values()
-            ],
-        }
+        page = fetch(f"{ATR}api/releases/list?phase=release&limit={ATR_ROWS}&offset=0")
+        total, start, found = page["count"], len(page["data"]), atr_rows(page, owner)
+        whole = kept.get("whole", kept["read"]) if kept else None  # older copies were always whole
+        if kept and whole and (today - day(whole)).days < whole_days:
+            # A component can move to another committee, such as when a podling graduates.
+            old = {(r[1], r[2]): [owner.get(r[1], r[0]), *r[1:]] for r in kept["rows"]}
+            merged = found | {k: r for k, r in old.items() if k not in found}
+        else:
+            merged = {}
+        if len(merged) == total:
+            found = merged
+        else:
+            whole = today.isoformat()
+            while page["data"] and start < total:
+                page = fetch(f"{ATR}api/releases/list?phase=release&limit={ATR_ROWS}&offset={start}")
+                start += len(page["data"])
+                # A release that is published meanwhile moves the others down, so some come twice.
+                found |= atr_rows(page, owner)
+            if len(found) < total:
+                raise ValueError(f"incomplete answer: {len(found)} of {total} releases")
+        kept = {"read": today.isoformat(), "whole": whole, "rows": list(found.values())}
         write_json(path, kept)
     out = {}
     for committee, component, version, released, archived, resolved, thread in kept["rows"]:
@@ -844,6 +878,9 @@ def main(argv=None) -> int:
     ap.add_argument(
         "--group", type=int, choices=(1, 2, 3), help="only projects on this reporting cycle: 1 is Jan, Apr, Jul, Oct"
     )
+    ap.add_argument(
+        "--recheck", action="store_true", help="look again at release files that lacked something, however new that is"
+    )
     add_cache_option(ap)
     add_robots_option(ap)
     args = ap.parse_args(argv)
@@ -854,7 +891,7 @@ def main(argv=None) -> int:
     today = datetime.now(UTC).date()
     committees = {c["id"]: c for c in fetch(COMMITTEES)}
     try:
-        releases = atr_index(fetch, data_dir, today)
+        releases = atr_index(fetch, data_dir, today, WHOLE_DAYS_ONE if args.project else WHOLE_DAYS)
     except (OSError, ValueError, KeyError, TypeError) as e:
         print(f"Apache Trusted Releases: {e}", file=sys.stderr)
         releases = None
@@ -868,6 +905,7 @@ def main(argv=None) -> int:
     if unknown:
         print(f"not in the committee list: {', '.join(unknown)}", file=sys.stderr)
     wanted, failed = [p for p in wanted if p in committees], 0
+    recheck = 1 if args.recheck else None if args.project else RECHECK_DAYS
     for n, pid in enumerate(wanted, 1):
         doc = update_project(
             pid,
@@ -877,6 +915,7 @@ def main(argv=None) -> int:
             fetch,
             today,
             catalog_date,
+            recheck,
         )
         failed += doc["status"] == "degraded" or bool(doc.get("failed"))
         print(f"{n}/{len(wanted)} {pid}: {doc['status']}", flush=True)

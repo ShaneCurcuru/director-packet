@@ -55,11 +55,13 @@ const PROBLEMS = [["no_signature", "Without a signature"], ["no_checksum", "With
 function filesPart(files) {
   if (files.status === "missing") return [gone(files)];
   const found = PROBLEMS.filter(([k]) => files[k].length);
+  const lastLook = found.flatMap(([k]) => files[k].map((f) => f.checked ?? files.checked)).sort()[0];
   return [
     el("p", {}, `${counted(files.packages, "package")} in ${counted(files.releases, "current release")}, according to the `,
       sourceLink("release catalog", files.source), ` of ${files.checked}. `, found.length ? null : "Each has a signature and a checksum."),
     ...found.map(([k, label]) => el("details", {}, el("summary", {}, `${label}: ${counted(files[k].reduce((a, r) => a + r.count, 0), "package")} in ${counted(files[k].length, "release")}`),
       el("ul", {}, files[k].map((f) => el("li", {}, sourceLink(f.release, f.source), `${f.released ? ` (${f.released})` : ""}: ${f.files.join(", ")}${f.count > f.files.length ? ` and ${f.count - f.files.length} more` : ""}`))))),
+    found.length && lastLook < files.checked ? el("p", { class: "small soft" }, `Some of these were last looked at on ${lastLook}. A refresh reads only new releases.`) : null,
     files.unread ? el("p", { class: "small soft" }, `${counted(files.unread, "release")} could not be read, or has no file list in the catalog.`) : null,
   ];
 }

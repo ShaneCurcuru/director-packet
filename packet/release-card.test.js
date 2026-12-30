@@ -92,6 +92,12 @@ test("the card shows unsettled votes first and folds the rest away", () => {
   assert.match(textOf(card), /30 days/);
 });
 
+test("files that were not looked at again say when they were", () => {
+  const text = (checked) => textOf(releaseCard(evidence({ files: { no_signature: [{ ...file("a.zip"), checked }, file("b.zip")] } }), today));
+  assert.match(text("2026-12-01"), /last looked at on 2026-12-01/);
+  assert.doesNotMatch(text("2026-12-25"), /last looked at/);
+});
+
 test("a vote that something followed is folded away, and says so", () => {
   const card = releaseCard(evidence({ votes: { list: [vote("no-result", "2026-08-01"), vote("no-result", "2026-07-01", { followed: true }), vote("cancelled", "2026-06-01", { followed: true })] } }), today);
   assert.doesNotMatch(textOf(all(card, "table")[0]), /2026-07-01|2026-06-01/);
