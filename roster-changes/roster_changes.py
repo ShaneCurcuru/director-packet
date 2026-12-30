@@ -43,6 +43,7 @@ See README.md for the file format.
 """
 
 import argparse
+import hashlib
 import html
 import json
 import os
@@ -65,6 +66,7 @@ COMMITTEE_PAGE = "https://projects.apache.org/committee.html?"
 SCHEMA = 1  # format of the files other modules read
 PARSER = 2  # bump when parse_page() changes: pages are read again
 FIRST_CHAIR_DAYS = 45  # an appointment this soon after "Establish" is the first chair
+DOUBTED_DROP = 60  # percent: a roster that loses this much is not believed at once
 SAME_ADDITION_DAYS = 31  # two sources may date one addition this far apart
 USER_AGENT = "asf-roster-changes/0.1"
 
@@ -432,13 +434,27 @@ def snapshot_changes(old: dict, new: dict, names: dict) -> list[dict]:
     return out
 
 
-def implausible(old: dict, new: dict) -> str | None:
-    """Why a new snapshot should not be trusted, or None."""
-    for what in ("pmc", "committers"):
-        before, now = len(old.get(what) or ()), len(new.get(what) or ())
-        if before >= 4 and new.get(what) is not None and now < before / 2:
-            return f"the public roster fell from {before} to {now} ({what})"
-    return None
+def collapsed(old: dict, new: dict) -> list[str]:
+    """Which lists of people lost so many that the new one may be a broken file."""
+    sizes = [(what, len(old.get(what) or ()), new.get(what)) for what in ("pmc", "committers")]
+    return [
+        what
+        for what, before, people in sizes
+        if before >= 4 and people is not None and (before - len(people)) * 100 >= before * DOUBTED_DROP
+    ]
+
+
+def confirms(old: dict, doubted: dict | None, new: dict) -> bool:
+    """Whether a later roster lacks the same people as the one that was not believed."""
+    if not doubted or doubted["date"] >= new["date"] or collapsed(doubted, new):
+        return False
+    for what in collapsed(old, new):
+        if what not in collapsed(old, doubted) or (set(old[what]) - set(doubted[what])) & set(new[what]):
+            return False
+        # The date is that of the PMC file. The committers are in another one, which can stay broken for days.
+        if what == "committers" and doubted.get("committers_file") == new.get("committers_file"):
+            return False
+    return True
 
 
 def size_drops(minutes: dict | None) -> list[dict]:
@@ -537,6 +553,12 @@ def build_output(pid: str, name: str, page_url: str | None, cache: dict, problem
         )
     ]
     log.sort(key=lambda e: (e["date"], e["kind"], e["name"]), reverse=True)
+    # Who is still away, each with the last time they left. The log also has those who came back.
+    here = {"pmc-left": (roster or {}).get("pmc"), "committer-left": (roster or {}).get("committers")}
+    away = {
+        (e["kind"], e["id"]): e for e in reversed(log) if e["kind"] in here and e["id"] not in (here[e["kind"]] or ())
+    }
+    away = [e for e in log if e in away.values()]
     sized = [r for r in (minutes or {}).get("reports", []) if r.get("size")]
     since = cache.get("watching_since")
     reported = max((r["date"] for r in (minutes or {}).get("reports", [])), default=None)
@@ -568,7 +590,7 @@ def build_output(pid: str, name: str, page_url: str | None, cache: dict, problem
         ),
         "departures": {
             "watching_since": since,
-            "found": [e for e in log if e["kind"] in ("pmc-left", "committer-left")] if since else None,
+            "found": away if since else None,
             "size_drops": size_drops(minutes),
         },
         "size": {
@@ -659,6 +681,7 @@ def fetch_rosters(fetch, today: date, folder: Path | None = None) -> tuple[dict,
     groups = read(LDAP_PROJECTS, "projects") if committees else {}
     people = read(LDAP_PEOPLE, "people") if groups else {}
     names = {i: p.get("name", i) for i, p in people.items()}
+    version = hashlib.sha256(json.dumps(groups, sort_keys=True).encode()).hexdigest()[:16]
     out = {}
     for pid, c in committees.items():
         if c.get("roster"):
@@ -667,6 +690,7 @@ def fetch_rosters(fetch, today: date, folder: Path | None = None) -> tuple[dict,
                 "chairs": {i: p["name"] for i, p in (c.get("chair") or {}).items()},
                 "pmc": {i: {"name": p["name"], "date": p.get("date")} for i, p in c["roster"].items()},
                 "committers": sorted(groups[pid]["members"]) if (groups.get(pid) or {}).get("members") else None,
+                "committers_file": version,  # changes when anything in that file does
             }
     return out, names, problems
 
@@ -677,13 +701,17 @@ def take_snapshot(cache: dict, new: dict, names: dict) -> str | None:
     if old:
         if new["date"] < old["date"]:
             return f"the roster of {new['date']} is older than the one kept"
-        if why := implausible(old, new):
-            return why
+        if (fell := collapsed(old, new)) and not confirms(old, cache.get("doubted"), new):
+            if new["date"] > (cache.get("doubted") or {}).get("date", ""):
+                cache["doubted"] = new
+            sizes = ", ".join(f"{what} from {len(old[what])} to {len(new[what])}" for what in fell)
+            return f"the public roster fell ({sizes}), so a later one must show the same first"
         if new["committers"] is None:
             new = {**new, "committers": old.get("committers")}
         cache.setdefault("log", []).extend(snapshot_changes(old, new, names))
     cache.setdefault("watching_since", new["date"])
     cache["roster"] = new
+    cache.pop("doubted", None)
     return None
 
 
