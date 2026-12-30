@@ -47,6 +47,7 @@ what it means. The defaults are first guesses. Directors set their own in
 | `needs` | The evidence it reads. An inner list means any one of them. If it is missing, the rule is skipped and listed in `skipped`, so missing data never reads as quiet |
 | `expects` | What "met" stands for |
 | `asks` | The questions it can raise |
+| `answeredBy` | Optional. What the newest report can say about it. With `dormant`, a project that calls itself dormant is not asked; the check stays in `evidence`. With `themes` from `report-history/phrases.toml`, the PMC's sentence is quoted next to the question. Neither counts if a report was missed since |
 | `about` | Why a Director might ask |
 | `how` | What is checked, with the limits in use |
 | `check` | The code. Its possible results are listed above `RULES` |

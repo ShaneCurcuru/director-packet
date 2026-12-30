@@ -152,6 +152,8 @@ export function compareRelease(report, releases, t = THRESHOLDS) {
 // `asks`, `about` and `how` are the text of the "scanning questions" page: the
 // questions a rule can raise, why a Director might ask, and what is checked.
 // Change them together with `check`. The tests compare `asks` with the code.
+// `answeredBy` names what the newest report can say about it: that the project is dormant, and then the
+// question is not raised, or a theme from report-history/phrases.toml, which is quoted next to it.
 // `check` returns one of:
 //   { question, because, sources, person? }  raise it; person: only people can settle it
 //   { met: "facts", sources? }
@@ -180,6 +182,7 @@ export const RULES = [
   },
   {
     id: "late-reports", area: "Reporting", needs: ["reports"],
+    answeredBy: { themes: ["late-report"] },
     expects: "Reports are not often late",
     asks: ["Would a reminder, a helper or a different month make reporting easier?"],
     about: "A PMC that reports, but often late, may only need a small change to how it works.",
@@ -378,6 +381,7 @@ export const RULES = [
   },
   {
     id: "no-new-pmc", area: "People", needs: ["roster"],
+    answeredBy: { dormant: true, themes: ["few-people"] },
     expects: (t) => `Someone joined the PMC in the ${pastYears(t.yearsWithoutPmc)}`,
     asks: ["Who could join the PMC, and what is holding that back?"],
     about: "PMC members move on over time, so a PMC that adds nobody slowly loses the people who can vote on releases.",
@@ -396,6 +400,7 @@ export const RULES = [
   },
   {
     id: "no-new-committer", area: "People", needs: ["reports"],
+    answeredBy: { dormant: true, themes: ["few-people"] },
     expects: (t) => `Someone became a committer in the ${pastYears(t.yearsWithoutCommitter)}`,
     asks: ["Are new contributors arriving, and is anyone mentoring them?"],
     about: "New committers are a sign that people can find their way into a project.",
@@ -411,6 +416,7 @@ export const RULES = [
   },
   {
     id: "few-pmc-seen", area: "People", needs: ["activity"],
+    answeredBy: { themes: ["few-people"] },
     expects: "At least three PMC members were seen on public lists lately",
     asks: ["Are at least three PMC members still following the project?"],
     about: "The Board asks every project to have at least three active PMC members, because a release needs three votes in favor.",
@@ -459,6 +465,7 @@ export const RULES = [
   },
   {
     id: "no-release", area: "Releases", needs: ["releases"],
+    answeredBy: { dormant: true, themes: ["release-held-up"] },
     expects: (t) => `There was a release in the ${pastYears(t.yearsWithoutRelease)}`,
     asks: ["Can the project still make a release, for example for a security fix?"],
     about: "Even a finished project must be able to ship a security fix, and that takes people who know how to make a release.",
@@ -524,6 +531,7 @@ export const RULES = [
   },
   {
     id: "release-gap", area: "Releases", needs: ["releaseChecks"],
+    answeredBy: { dormant: true, themes: ["release-held-up"] },
     expects: "The time since the last release is not unusual for this project",
     asks: ["Is another release planned, or is the project finished for now?"],
     about: "Some projects release every month and others every few years, and both can be fine. A gap says something only when it is long for that project.",
@@ -544,6 +552,7 @@ export const RULES = [
   },
   {
     id: "quiet-dev-list", area: "Mailing lists", needs: [["activity", "lists"]],
+    answeredBy: { dormant: true },
     expects: "People are talking on the development list",
     asks: ["Where does the project make its decisions now?"],
     about: "Decisions belong on the development list, where everyone can follow them. If it is quiet, they may be made somewhere else, or not at all.",
@@ -635,6 +644,7 @@ export const RULES = [
   },
   {
     id: "few-hands", area: "Code", needs: ["code"],
+    answeredBy: { dormant: true, themes: ["few-people"] },
     expects: "More than one person makes most of the commits",
     asks: ["What happens if that person steps away?"],
     about: "A project that depends on one person can stop suddenly.",
@@ -652,6 +662,7 @@ export const RULES = [
   },
   {
     id: "few-reviewers", area: "Code", needs: ["reviews"],
+    answeredBy: { dormant: true, themes: ["few-people"] },
     expects: "More than one person reviews code",
     asks: ["Who else could review changes?"],
     about: "Review by a second person keeps quality up and spreads knowledge of the code.",
@@ -698,6 +709,20 @@ function lacking(rule, evidence) {
 export const textOf = (expects, thresholds) => (typeof expects === "function" ? expects(thresholds) : expects);
 
 /**
+ * What the newest report says about a rule's subject: {words, enough}, or null. Only a project that calls itself
+ * dormant is not asked. Phrases are matched loosely, so a quote goes with the question and never replaces it.
+ * Nothing counts if a report was missed since: the PMC may be gone.
+ */
+function alreadySaid(rule, evidence) {
+  const now = rule.answeredBy && usable(evidence.reports) ? evidence.reports.doc.meetings[0] : null;
+  if (now?.kind !== "report") return null;
+  const { dormant, themes = [] } = rule.answeredBy;
+  if (dormant && now.state?.key === "dormant") return { enough: true, words: `The ${now.date} report gives the state of the project as "${now.state.words}", so this is not asked.` };
+  const theme = now.themes?.find((x) => themes.includes(x.id));
+  return theme ? { enough: false, words: `The ${now.date} report says: "${theme.quote}"` } : null;
+}
+
+/**
  * Run every rule. `limits` replaces the defaults it names.
  * @returns {{questions: object[], skipped: {id: string, missing: string[]}[], evidence: object[]}}
  *   evidence has one row for each rule that applies:
@@ -707,6 +732,7 @@ export function ask(evidence, limits = {}) {
   const thresholds = { ...THRESHOLDS, ...limits };
   const questions = [];
   const skipped = [];
+  const notAsked = new Set(); // the check stays in the evidence
   const rows = [];
   for (const rule of RULES) {
     const row = { id: rule.id, area: rule.area, expects: textOf(rule.expects, thresholds) };
@@ -719,6 +745,9 @@ export function ask(evidence, limits = {}) {
     }
     const hit = rule.check(evidence, thresholds);
     if (!hit) continue;
+    const said = hit.question ? alreadySaid(rule, evidence) : null;
+    if (said) hit.because += ` ${said.words}`;
+    if (said?.enough) notAsked.add(rule.id);
     const used = rule.needs.map((k) => evidence[[k].flat().find((x) => usable(evidence[x]))]);
     const partial = used.some((x) => x.status === "degraded");
     // A rule is only as fresh as its oldest source.
@@ -730,5 +759,5 @@ export function ask(evidence, limits = {}) {
       questions.push({ id: rule.id, area: rule.area, housekeeping: Boolean(rule.housekeeping), question: hit.question, because: hit.because, sources, partial, status, asOf });
     }
   }
-  return { questions, skipped, evidence: rows };
+  return { questions: questions.filter((q) => !notAsked.has(q.id)), skipped, evidence: rows };
 }
