@@ -51,7 +51,7 @@ If the machine cannot reach whimsy.apache.org, copy `committee-info.json`,
 | `chair.terms` | Every chair found, newest first. `again` lists reappointments |
 | `chair.roster` | The chair in the public roster. `result` is `agree`, `differ`, `only-roster` or `not-checked` |
 | `last_pmc_addition`, `last_committer_addition` | The newest entries of that kind in `log` |
-| `departures` | `found` since `watching_since`; `null` when no roster was ever read. `size_drops` lists reports that gave lower numbers than the one before |
+| `departures` | `found` since `watching_since`, without those who came back; `null` when no roster was ever read. `size_drops` lists reports that gave lower numbers than the one before |
 | `size` | People in the roster now, in the newest report, and in the report of about a year ago |
 | `log` | All changes, newest first. `basis` says where each comes from |
 
@@ -86,7 +86,7 @@ not public. This module sees only those after its first run.
 
 `cache/roster-changes/_cache/` keeps the facts read from each page, the newest roster, and the log of changes
 found by comparing rosters. **That log cannot be made again, so do not delete the folder.** A
-roster that suddenly loses more than half its people is not believed, and a cache file that
-cannot be read stops the run.
+roster that suddenly loses 60% of its people or more is believed only when a later one lacks the
+same people. A cache file that cannot be read stops the run.
 
 Tests: `python3 -m unittest discover roster-changes/tests`

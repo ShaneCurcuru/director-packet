@@ -294,6 +294,7 @@ class Runs(unittest.TestCase):
         self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.pmc, self.page, self.broken = ["bo", "kim", "ann", "zed"], PAGE, set()
         self.etag = "v1"
+        self.committers, self.others = None, ["x1"]  # None: the same people as the PMC
 
     def fetch(self, url, etag=None):
         if url in self.broken:
@@ -301,7 +302,8 @@ class Runs(unittest.TestCase):
         if url == R.COMMITTEE_INFO:
             return 200, json.dumps(info(self.pmc)), None
         if url == R.LDAP_PROJECTS:
-            return 200, json.dumps({"projects": {"foo": {"members": self.pmc}}}), None
+            members = self.pmc if self.committers is None else self.committers
+            return 200, json.dumps({"projects": {"foo": {"members": members}, "other": {"members": self.others}}}), None
         if url == R.LDAP_PEOPLE:
             return 200, json.dumps({"people": {"bo": {"name": "Bo Ek"}}}), None
         return (304, "", etag) if etag == self.etag else (200, self.page, self.etag)
@@ -365,11 +367,127 @@ class Runs(unittest.TestCase):
             (doc["status"], doc["covers"]["roster"], doc["departures"]["found"]), ("degraded", "2026-12-01", [])
         )
 
-    def test_collapsed_roster_is_not_believed(self):
+    def test_people_who_come_back_have_not_left(self):
+        self.go(date(2026, 12, 1))
+        self.pmc = ["bo", "kim"]
+        self.go(date(2026, 12, 10))
+        self.pmc = ["bo", "kim", "ann"]
+        doc = self.go(date(2026, 12, 20))
+        self.assertEqual(
+            [(e["kind"], e["id"]) for e in doc["departures"]["found"]], [("pmc-left", "zed"), ("committer-left", "zed")]
+        )
+        self.assertIn(("pmc-left", "ann"), [(e["kind"], e.get("id")) for e in doc["log"]])
+
+    def test_a_drop_of_60_percent_is_doubted(self):
+        for before, now, doubted in (
+            (10, 5, False),
+            (10, 4, True),
+            (100, 41, False),
+            (5, 2, True),
+            (4, 2, False),
+            (4, 1, True),
+            (3, 0, False),
+        ):
+            old, new = ({"pmc": dict.fromkeys(range(n)), "committers": None} for n in (before, now))
+            self.assertEqual(bool(R.collapsed(old, new)), doubted, (before, now))
+
+    def test_collapsed_roster_is_believed_once_a_later_one_is_the_same(self):
         self.go(date(2026, 12, 1))
         self.pmc = ["bo"]
-        doc = self.go()
+        for _ in range(2):  # the same file again proves nothing
+            doc = self.go(date(2026, 12, 10))
+            self.assertEqual((doc["status"], doc["size"]["pmc"], doc["departures"]["found"]), ("degraded", 4, []))
+        self.others = ["x1", "x2"]
+        doc = self.go(date(2026, 12, 11))
+        self.assertEqual((doc["status"], doc["size"]["pmc"], len(doc["departures"]["found"])), ("ok", 1, 6))
+        self.assertEqual({(e["after"], e["date"]) for e in doc["departures"]["found"]}, {("2026-12-01", "2026-12-11")})
+
+    def test_two_different_collapsed_rosters_are_not_believed(self):
+        self.go(date(2026, 12, 1))
+        self.pmc = ["bo"]
+        self.go(date(2026, 12, 10))
+        self.pmc, self.others = ["kim"], ["x1", "x2"]
+        self.assertEqual(self.go(date(2026, 12, 11))["size"]["pmc"], 4)
+        self.others = ["x1", "x2", "x3"]
+        self.assertEqual(self.go(date(2026, 12, 12))["size"]["pmc"], 1)
+
+    def test_committers_from_a_file_that_did_not_change_are_not_believed(self):
+        # The date comes from another file, so it says nothing about this one.
+        self.committers = [f"c{n}" for n in range(10)]
+        self.go(date(2026, 12, 1))
+        self.committers = ["c0", "c1"]
+        for day in (10, 11, 12):
+            doc = self.go(date(2026, 12, day))
+            self.assertEqual((doc["size"]["committers"], doc["departures"]["found"]), (10, []), day)
+        self.others = ["x1", "x2"]
+        self.assertEqual(self.go(date(2026, 12, 13))["size"]["committers"], 2)
+
+    def test_newcomers_do_not_keep_a_real_drop_from_being_believed(self):
+        everyone = [f"p{n}" for n in range(10)]
+        self.pmc, self.committers = everyone, [*everyone, "c0"]
+        self.go(date(2026, 12, 1))
+        self.pmc = everyone[:3]
+        self.go(date(2026, 12, 10))
+        self.pmc, self.committers = [*everyone[:3], "new"], [*everyone, "c0", "new"]
+        self.assertEqual(self.go(date(2026, 12, 11))["size"]["pmc"], 4)
+
+    def test_a_drop_that_goes_on_is_doubted_again(self):
+        old, half, less = (
+            {"date": f"2026-12-0{n}", "pmc": dict.fromkeys(range(size)), "committers": None}
+            for n, size in ((1, 40), (2, 15), (3, 2))
+        )
+        self.assertFalse(R.confirms(old, half, less))
+        self.assertTrue(R.confirms(old, half, {**less, "pmc": dict.fromkeys(range(14))}))
+
+    def test_a_drop_in_one_list_does_not_confirm_one_in_the_other(self):
+        self.committers = [f"c{n}" for n in range(10)]
+        self.go(date(2026, 12, 1))
+        self.pmc, self.committers = ["bo"], ["c0", "c1", "c2", "c3", "c4"]
+        self.go(date(2026, 12, 10))
+        self.committers, self.others = ["c0", "c1", "c2"], ["x1", "x2"]
+        doc = self.go(date(2026, 12, 11))
+        self.assertEqual((doc["size"]["pmc"], doc["size"]["committers"], doc["departures"]["found"]), (4, 10, []))
+
+    def test_an_older_file_does_not_make_a_doubt_look_older(self):
+        self.go(date(2026, 12, 1))
+        self.pmc = ["bo"]
+        for day, others in ((10, "a"), (5, "b"), (10, "a")):
+            self.others = [others]
+            self.assertEqual(self.go(date(2026, 12, day))["size"]["pmc"], 4, day)
+
+    def test_who_left_twice_is_named_once(self):
+        everyone = self.pmc
+        for day, pmc in ((1, everyone), (2, everyone[:3]), (3, everyone), (4, everyone[:3])):
+            self.pmc = pmc
+            doc = self.go(date(2026, 12, day))
+        self.assertEqual(
+            [(e["kind"], e["id"], e["date"]) for e in doc["departures"]["found"]],
+            [("pmc-left", "zed", "2026-12-04"), ("committer-left", "zed", "2026-12-04")],
+        )
+
+    def test_a_good_roster_ends_the_doubt(self):
+        self.go(date(2026, 12, 1))
+        everyone = self.pmc
+        for day, pmc in ((10, ["bo"]), (11, everyone), (12, ["bo"])):
+            self.pmc, self.others = pmc, [f"x{day}"]
+            doc = self.go(date(2026, 12, day))
         self.assertEqual((doc["status"], doc["size"]["pmc"], doc["departures"]["found"]), ("degraded", 4, []))
+
+    def test_an_older_roster_is_not_used(self):
+        self.go(date(2026, 12, 20))
+        self.pmc = ["bo", "kim", "ann"]
+        doc = self.go(date(2026, 12, 1))
+        self.assertEqual((doc["covers"]["roster"], doc["size"]["pmc"]), ("2026-12-20", 4))
+        self.assertIn("older than the one kept", doc["detail"])
+
+    def test_a_missing_committer_list_keeps_the_last_one(self):
+        self.go(date(2026, 12, 1))
+        self.broken = {R.LDAP_PROJECTS}
+        self.assertEqual(self.go(date(2026, 12, 10))["size"]["committers"], 4)
+        self.broken = set()
+        self.pmc = ["bo", "kim", "ann"]
+        found = self.go(date(2026, 12, 20))["departures"]["found"]
+        self.assertIn(("committer-left", "zed"), [(e["kind"], e["id"]) for e in found])
 
     def test_nothing_at_all_is_missing(self):
         self.broken = {R.COMMITTEE_INFO, R.MINUTES + "Foo.html"}
