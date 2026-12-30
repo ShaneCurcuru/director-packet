@@ -58,7 +58,11 @@ Start with `report-history`, which feeds more checks than any other source. The 
 
 - Group 1 reports in January, April, July and October. Group 2 starts in February, and
   group 3 in March. Without `--group`, these three collect every project.
-- To refresh one project, use `--project samza` with any of them.
+- Four sections of a project page have a **Refresh** button, which runs the collector for that project:
+  list mail, release votes and files, chair and roster, and Board reports. Do not press one
+  while the same collector runs in a terminal or from a second `serve.py`, because both would write to
+  the same files.
+- To refresh one project without the page, use `--project samza` with any of them.
 - Most of the time is spent waiting, because the collectors go slower than each site asks.
 - Run them once a month, after the Board publishes minutes.
 

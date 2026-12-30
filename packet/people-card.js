@@ -65,14 +65,14 @@ function chairLines(doc, today) {
 }
 
 /** `people` is what sources.js read: { status, doc, detail }. */
-export function peopleCard(people, today) {
+export function peopleCard(people, today, refresh) {
   const title = "Chair and roster changes";
-  if (people.status === "missing") return card(title, el("p", { class: "soft" }, `Not available: ${people.detail}.`));
+  if (people.status === "missing") return card(title, refresh, el("p", { class: "soft" }, `Not available: ${people.detail}.`));
   const doc = people.doc;
   const last = (e, none) => (e ? [`${e.name}, `, sourceLink(e.date, e.source), `, ${ago(e.date, today)}.`] : [none]);
   const gone = doc.departures;
   const drop = gone.size_drops[0];
-  return card(title,
+  return card(title, refresh,
     ...howNote(HOW),
     el("h3", {}, "When was the PMC chair last changed?"),
     ...chairLines(doc, today),

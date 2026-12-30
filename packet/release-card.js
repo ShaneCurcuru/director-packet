@@ -72,11 +72,11 @@ function gapPart(c, today) {
     "The latest was on ", sourceLink(c.last, c.source), `, ${counted(since, "day")} ago.`)];
 }
 
-export function releaseCard(e, today) {
+export function releaseCard(e, today, refresh) {
   const title = "Release votes and files";
-  if (e.releaseChecks.status === "missing") return card(title, gone(e.releaseChecks));
+  if (e.releaseChecks.status === "missing") return card(title, refresh, gone(e.releaseChecks));
   const { votes, files, cadence } = e.releaseChecks.doc;
-  return card(title,
+  return card(title, refresh,
     el("h3", {}, "Time between releases"), ...gapPart(cadence, today),
     el("h3", {}, "Release votes"), ...votesPart(votes),
     el("h3", {}, "Signatures and checksums"), ...filesPart(files));

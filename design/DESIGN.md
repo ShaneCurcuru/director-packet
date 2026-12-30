@@ -294,6 +294,7 @@ These follow the writing rules in the Community Development site's `STYLESHEET.m
 - **Note** (`note`): an inset for limits of the data. It is not an alert.
 - **Source status** (`source-ok`, `source-partial`, `source-missing`): a small round mark and a short name, such as "✓ Roster". ✓ means read, ? incomplete or still being read, and ✗ not read. The full name, the status in words and the reason are in the tooltip, and screen readers get the status in words.
 - **Menu** (`select`): the browser's own control, with our font, edge and radius, and a visible label.
+- **Refresh line:** under the heading of a card that can be refreshed. The collection date in small muted text, then a `button` in the style of the menu. While a run lasts, words take the place of the button. The page never reloads by itself: "Show new data" does that.
 - **Report text** (`report`): an inset inside a closed disclosure. "See the report" opens it at the lines about the topic of the link, which get a white background and a bar on the left. If no lines are found, the page says so and links to the whole report.
 - **Folded section:** the section with the Board reports is one closed disclosure, with its section heading as the label. The newest report comes first, closed too, then the table of past reports. A link elsewhere on the page that points into it must open it.
 - **Heading link:** "Questions you might ask" always has the small link "scanning questions" beside it, also when there are no questions.

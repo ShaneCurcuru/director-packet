@@ -114,8 +114,11 @@ td.date { white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.date .small { display: block; white-space: normal; }
 
 /* Controls, notes and report text */
-select { font: inherit; color: inherit; background: var(--dp-surface-card); padding: var(--dp-spacing-xs) var(--dp-spacing-sm);
+select, button { font: inherit; color: inherit; background: var(--dp-surface-card); padding: var(--dp-spacing-xs) var(--dp-spacing-sm);
   border: var(--dp-stroke-hairline) solid var(--dp-border-control); border-radius: var(--dp-rounded-sm); }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+.refresh { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--dp-spacing-xs) var(--dp-spacing-sm); }
 .note, pre { background: var(--dp-surface-inset); border-radius: var(--dp-rounded-sm); padding: var(--dp-spacing-lg); max-width: var(--dp-spacing-layout-evidence); }
 main > .note { background: var(--dp-surface-card); margin-bottom: var(--dp-spacing-lg); }
 .note > :last-child { margin-bottom: 0; }
@@ -132,7 +135,7 @@ summary { font: var(--dp-typography-body-strong); cursor: pointer; }
   :root { color-scheme: light; }
   body { background: none; font-size: 10pt; }
   main { max-width: none; padding: 0; }
-  .masthead, select { display: none; }
+  .masthead, select, button { display: none; }
   .card { box-shadow: none; padding: 0; background: none; }
   .columns { columns: 2; column-gap: var(--dp-spacing-xl); }
   .note, pre { padding: 0; background: none; max-width: none; }

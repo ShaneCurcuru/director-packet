@@ -89,11 +89,11 @@ function reports(e) {
         el("pre", { id: TEXT }, last.text), sourceLinks([last.source].filter(Boolean)))
       : el("p", {}, "No published report was found."),
     doc.meetings.length ? el("h3", {}, "Past reports") : null,
-    el("p", { class: "small soft" }, `From published minutes, checked ${doc.checked}. Latest meeting found: ${doc.covers.to}. The newest report may not be published yet.`),
+    el("p", { class: "small soft" }, `From published minutes. Latest meeting found: ${doc.covers.to}. The newest report may not be published yet.`),
     doc.meetings.length ? pastReports(doc.meetings.slice(0, 12)) : null,
   ];
 }
 
 /** Closed until the reader opens it. The newest report comes first, closed too. */
-export const reportsCard = (e) => card(null,
-  el("details", { class: "section" }, el("summary", {}, el("h2", {}, "Reports to the Board")), ...reports(e)));
+export const reportsCard = (e, refresh) => card(null,
+  el("details", { class: "section" }, el("summary", {}, el("h2", {}, "Reports to the Board")), refresh, ...reports(e)));
