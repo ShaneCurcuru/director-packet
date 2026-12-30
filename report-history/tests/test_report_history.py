@@ -17,6 +17,7 @@
 import json
 import sys
 import tempfile
+import time
 import unittest
 from datetime import date
 from pathlib import Path
@@ -331,6 +332,15 @@ class Facts(unittest.TestCase):
         ]:
             got = R.stated_release(text, "2026-10-21")
             self.assertEqual(got and (got["name"], got["date"]), want, text)
+
+    def test_long_words_do_not_slow_the_release_reader(self):
+        want = {"name": "Foo 1.2", "date": "2026-05-01"}
+        start = time.perf_counter()
+        for words in ("1" * 1500, " ".join(["1" * 190] * 20), " ".join(["1." * 95] * 5)):
+            got = R.stated_release(f"Foo 1.2 was released on 2026-05-01 with {words}", "2026-10-21")
+            self.assertEqual(got, want)
+        self.assertLess(time.perf_counter() - start, 2)
+        self.assertEqual(R.stated_release(f"{'x' * 300} Foo 1.2 was released on 2026-05-01", "2026-10-21"), want)
 
     def test_a_wrong_date_is_not_the_last_addition(self):
         for day in ("2026-06-31", "2027-06-30"):

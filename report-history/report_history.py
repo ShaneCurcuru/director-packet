@@ -393,6 +393,20 @@ def _iso(words: str) -> str | None:
         return None
 
 
+LONGEST_WORD = 200  # longer ones are addresses and the like, and slow to search
+# These are written so that a long word cannot be split in many ways, which takes very long.
+_STATED = [
+    re.compile(rf"(?<!\S)((?:\S+ ){{0,4}}[^\s\d]*\d\S*) (?:was|were|got) released (?:on )?{_DATE}", re.I),
+    re.compile(rf"\breleased ((?:\S+ ){{0,4}}[^\s\d]*\d\S*) on {_DATE}", re.I),
+    re.compile(
+        r"((?:[A-Za-z][\w/-]* ){0,4}\S*\d\.\d\S*?)"
+        r"[\"'`:,;)]*"
+        rf"(?: ?[(\u2013\u2014:-]| was| released| on| -){{1,3}} ?(?:on )?{_DATE}",
+        re.I,
+    ),
+]
+
+
 def stated_release(text: str, meeting: str) -> dict | None:
     """The newest release the report names with a date, on or before the meeting.
 
@@ -402,17 +416,10 @@ def stated_release(text: str, meeting: str) -> dict | None:
     """
     found = []
     for s in sentences(re.sub(r"^\s*#+.*releases?\b.*$", "", text, flags=re.I | re.M)):
-        for name, day in (
-            re.findall(rf"((?:\S+ ){{0,4}}\S*\d\S*) (?:was|were|got) released (?:on )?{_DATE}", s, re.I)
-            + re.findall(rf"\breleased ((?:\S+ ){{0,4}}\S*\d\S*) on {_DATE}", s, re.I)
-            + re.findall(
-                rf"((?:[A-Za-z][\w/-]* ){{0,4}}\S*\d+\.\d\S*?)"
-                r"[\"'`:,;)]*"
-                rf"(?: ?[(\u2013\u2014:-]| was| released| on| -){{1,3}} ?(?:on )?{_DATE}",
-                s,
-                re.I,
-            )
-        ):
+        if not re.search(_DATE, s, re.I):  # most sentences have no date
+            continue
+        s = " ".join(w for w in s.split(" ") if len(w) <= LONGEST_WORD)
+        for name, day in (found for pattern in _STATED for found in pattern.findall(s)):
             iso = _iso(day)
             name = re.sub(r"^.*(?:releases?:|\s[-*\u2022]|^[-*\u2022])\s*", "", name, flags=re.I).strip("-*\u2022 ,;:")
             name = re.sub(
