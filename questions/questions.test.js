@@ -63,6 +63,21 @@ test("a project like Samza", () => {
     "open-decision", "no-new-pmc", "no-new-committer", "no-release", "quiet-dev-list"]);
 });
 
+test("a PMC addition that the report missed", () => {
+  const people = (...dates) => dates.map((date, i) => ({ name: `Person ${i}`, date }));
+  const row = (said, recent, text = "") => ask(healthy({ roster: { status: "ok", size: 9, last: recent[0], recent },
+    reports: { status: "ok", doc: { decisions: [], meetings: [filed("2026-10-21", "Ongoing", "ongoing", { text, last_pmc_addition: said && { name: "Kim", date: said } })] } },
+  })).evidence.find((r) => r.id === "stated-addition");
+  assert.equal(row("2025-01-10", people("2026-03-02", "2025-01-10", "2020-01-01")).status, "not-met");
+  assert.match(row("2025-01-10", people("2026-03-02", "2020-01-01")).found, /Person 0 joined on 2026-03-02/);
+  assert.equal(row("2025-01-10", people("2026-10-15", "2020-01-01")).status, "met"); // after the report was written
+  assert.equal(row("2025-01-10", people("2025-01-20", "2020-01-01")).status, "met"); // the same person, added days later
+  assert.equal(row("2024-12-18", people("2026-01-21", "2026-01-21")).status, "met"); // the PMC was set up that day
+  assert.equal(row("2025-01-10", people("2026-03-02", "2020-01-01"), "We welcomed Pérson\n0 to the PMC.").status, "met");
+  assert.equal(row(null, people("2026-03-02")).status, "unknown");
+  assert.equal(row("2026-02-31x", people("2026-03-02")).status, "unknown");
+});
+
 test("a dormant project that names its three PMC members", () => {
   const e = healthy();
   e.reports.doc.meetings = [filed("2026-10-21", "Dormant", "dormant",
