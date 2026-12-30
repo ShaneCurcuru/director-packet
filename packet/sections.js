@@ -23,6 +23,12 @@ export const questionsHeading = () => el("div", { class: "heading" },
   el("h2", {}, "Questions you might ask"),
   el("a", { class: "small", href: "scanning.html" }, "scanning questions"));
 
+/** Questions that seldom need time at a Board meeting, below the others. Nothing when there are none. */
+export const housekeeping = (cards) => (cards.length ? [
+  el("div", { class: "heading" }, el("h2", {}, "Housekeeping")),
+  el("p", { class: "small soft" }, "The PMC can usually settle these without the Board."),
+  ...cards] : []);
+
 /** The id of the newest report, for links to it from elsewhere on the page. */
 export const LATEST_REPORT = "latest-report";
 const TEXT = `${LATEST_REPORT}-text`;

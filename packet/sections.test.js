@@ -17,7 +17,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { all, textOf } from "./fake-page.js";
-import { LATEST_REPORT, questionsHeading, reportsCard, seeReport } from "./sections.js";
+import { housekeeping, LATEST_REPORT, questionsHeading, reportsCard, seeReport } from "./sections.js";
 
 const meeting = (date, more) => ({ date, kind: "report", actions: [], source: `https://x.org/${date}`, reporter: "Kim", text: `Text of ${date}`, ...more });
 const evidence = (meetings) => ({ reports: { status: "ok", doc: { checked: "2026-12-24", covers: { to: "2026-11-18" }, meetings } } });
@@ -82,4 +82,11 @@ test("'See the report' opens the newest report at the lines about its topic", ()
   click("reviews");
   assert.equal(all(box, "mark").length, 0);
   assert.match(went.pop(), /Most current report/);
+});
+
+test("housekeeping has a heading of its own, and only when there is some", () => {
+  assert.deepEqual(housekeeping([]), []);
+  const [heading, , card] = housekeeping(["a card"]);
+  assert.equal(textOf(heading), "Housekeeping");
+  assert.equal(card, "a card");
 });

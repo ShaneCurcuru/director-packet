@@ -39,6 +39,7 @@ const describe = async (rule) => el("section", { class: "check", id: rule.id },
   rule.asks.map((q) => el("h3", {}, q)),
   el("p", {}, rule.about),
   el("p", {}, el("strong", {}, "How it is checked: "), rule.how(limits)),
+  rule.housekeeping ? el("p", { class: "small soft" }, "Shown under \"Housekeeping\", below the questions for the Board.") : null,
   el("p", { class: "small soft" }, "Shown as met when: ", textOf(rule.expects, limits), "."),
   el("ul", { class: "links", ariaLabel: "Code for this check" }, el("li", {}, "Code:"), await Promise.all(codeParts(rule).map(codeLink))));
 

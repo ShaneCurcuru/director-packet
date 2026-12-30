@@ -204,6 +204,13 @@ test("every rule explains itself", () => {
   }
 });
 
+test("only questions the PMC can settle itself are housekeeping", () => {
+  assert.deepEqual(RULES.filter((r) => r.housekeeping).map((r) => r.id), ["release-files", "website-links"]);
+  const links = [{ label: "Security", required: true, state: "not_found" }];
+  const e = healthy({ code: { status: "ok", commits: 50, committers: 2, absenceFactor: 1 }, website: { status: "ok", doc: { links, site: "https://x/" } } });
+  assert.deepEqual(ask(e).questions.map((q) => [q.id, q.housekeeping]), [["few-hands", false], ["website-links", true]]);
+});
+
 test("asks lists exactly the questions the code of each rule can raise", () => {
   for (const r of RULES) {
     const inCode = [...r.check.toString().matchAll(/"([^"\n]*\?)"/g)].map((m) => m[1]);
