@@ -25,6 +25,7 @@
  */
 import { pathToFileURL } from "node:url";
 import { ask } from "../questions/questions.js";
+import { mysteries } from "./mysteries.js";
 import { loadCommittees, loadEvidence, loadSettings } from "./sources.js";
 import { localToday } from "./view.js";
 
@@ -56,6 +57,7 @@ export function build(committee, evidence, settings) {
     problems: settings.problems,
     questions: asked.questions,
     evidence: asked.evidence,
+    mysteries: mysteries(sources),
   };
 }
 

@@ -220,17 +220,19 @@ def _is_date(text: str) -> bool:
         return False
 
 
-def _last_addition(text: str, kind: str) -> dict | None:
-    """Reads the Reporter tool's standard sentences about additions."""
+def _last_addition(text: str, kind: str, meeting: str) -> dict | None:
+    """Reads the Reporter tool's standard sentences about additions. A wrong date is not used: see odd_dates()."""
     flat = " ".join(text.split())
     label = "PMC members?" if kind == "pmc" else "committers?"
     none_new = re.search(rf"No new {label}\. Last addition was (.+?) on (\d{{4}}-\d\d-\d\d)", flat, re.I)
     if none_new:
-        return {"name": none_new[1], "date": none_new[2]}
+        right = _is_date(none_new[2]) and none_new[2] <= meeting
+        return {"name": none_new[1], "date": none_new[2]} if right else None
     role = r"to the PMC(?: and as (?:a )?committer)?" if kind == "pmc" else r"(?:to the PMC and )?as (?:a )?committer"
     # A name can hold a hyphen, but not the " - " or " * " that starts the next item.
     item = r"(?:^| )[-*\u2022] ((?:(?! [-*\u2022] ).){2,80}?)"
-    added = [a for a in re.findall(rf"{item} was added {role} on (\d{{4}}-\d\d-\d\d)", flat) if _is_date(a[1])]
+    added = [a for a in re.findall(rf"{item} was added {role} on (\d{{4}}-\d\d-\d\d)", flat)]
+    added = [a for a in added if _is_date(a[1]) and a[1] <= meeting]
     if added:
         name, day = max(added, key=lambda a: a[1])
         return {"name": name, "date": day}
@@ -257,11 +259,11 @@ def similarity(a: str, b: str) -> float | None:
     return round(difflib.SequenceMatcher(None, wa, wb, autojunk=False).ratio(), 2)
 
 
-def sentences(text: str) -> list[str]:
+def sentences(text: str, generated: bool = False) -> list[str]:
     """What the PMC wrote, one sentence or list item at a time.
 
-    Headings and generated sections are left out, and so are the questions
-    that some report templates print."""
+    Headings are left out, and so are the questions that some report templates
+    print. Generated sections are too, unless asked for with ``generated``."""
     out, para, skip = [], [], False
 
     def flush():
@@ -272,7 +274,7 @@ def sentences(text: str) -> list[str]:
     for line in text.splitlines():
         if re.match(r"\s*#+ ", line):
             flush()
-            skip = bool(re.search(r"description|membership data", line, re.I))
+            skip = not generated and bool(re.search(r"description|membership data", line, re.I))
         elif skip:
             continue
         elif not line.strip() or re.fullmatch(r"\s*[=~-]{3,}\s*", line):
@@ -381,7 +383,7 @@ def _iso(words: str) -> str | None:
             return date.fromisoformat(words).isoformat()
         except ValueError:  # a report can say 2026-06-31
             return None
-    month = re.search(r"[A-Za-z]{3}(?=[a-z.]* ?\d|[a-z.]*,? )", words)
+    month = re.search("|".join(MONTHS), words, re.I)
     day = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\b", words)
     if not month or not day:  # not possible for text that _DATE found
         return None
@@ -419,6 +421,56 @@ def stated_release(text: str, meeting: str) -> dict | None:
             if iso and iso <= meeting and re.search(r"\d", name):
                 found.append({"name": re.sub(r"^[^\w\"']+", "", name), "date": iso})
     return max(found, key=lambda r: r["date"], default=None)
+
+
+# "Was released on <date>" can have a wrong date of both kinds. "Released <name> on <date>" is read more
+# loosely, so it counts only if the date does not exist. "Will be released" is a plan.
+_RELEASED = re.compile(
+    r"(?<!\bbe )\b(?:(?P<past>(?:was|were|got) released (?:on )?(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? )?)"
+    rf"|released (?:\S+ ){{0,5}}?(?:on )?){_DATE}(?!\d)",
+    re.I,
+)
+_JOINED = re.compile(
+    r"\b(?P<past>was added (?:to the PMC(?: and as (?:a )?committer)?|as (?:a )?(?:PMC member|committer))"
+    rf"|Last addition was(?: [^\s,;]+){{1,8}}?) on {_DATE}(?!\d)",
+    re.I,
+)
+
+
+def _quote(sentence: str, at: int) -> str:
+    """The sentence, or if it is long the part around ``at``."""
+    if len(sentence) <= 300:
+        return sentence.lstrip("-*\u2022+ ")
+    start = max(0, at - 150)
+    end = start + 300
+    return ("..." if start else "") + sentence[start:end].strip() + ("..." if end < len(sentence) else "")
+
+
+def odd_dates(text: str, meeting: str, source: str | None) -> list[dict]:
+    """[{what, text, did, date, source}] for each release or addition with a date that does not
+    exist, or that is later than the report. Most are typing mistakes, so a person should see
+    them. No correction is suggested, because the wrong part may be the day, month or year."""
+    out = []
+    for s in sentences(text, generated=True):
+        for kind, pattern in (("release", _RELEASED), ("joining", _JOINED)):
+            for m in pattern.finditer(s):
+                iso = _iso(m[2])
+                if iso is None:
+                    wrong = "that does not exist"
+                elif iso > meeting and m["past"]:
+                    wrong = "later than the report"
+                else:
+                    continue
+                odd = {
+                    "what": f"A {kind} date {wrong}",
+                    "text": _quote(s, m.start()),
+                    "did": "This date is not used.",
+                    "date": meeting,
+                    "source": source,
+                }
+                if odd not in out:
+                    out.append(odd)
+    return out
 
 
 def new_sentences(newer: str, older: str) -> list[str]:
@@ -516,8 +568,8 @@ def parse_project(page: str) -> dict:
                     if missing
                     else {
                         "state": declared_state(text),
-                        "last_pmc_addition": _last_addition(text, "pmc"),
-                        "last_committer_addition": _last_addition(text, "committer"),
+                        "last_pmc_addition": _last_addition(text, "pmc", day),
+                        "last_committer_addition": _last_addition(text, "committer", day),
                         "text": text,
                     }
                 ),
@@ -589,7 +641,10 @@ def build_output(
             m["board_issue"] = board_issue(m["text"])
             m["themes"] = find_themes(pid, m["text"])
             m["stated_release"] = stated_release(m["text"], m["date"])
-            m["state"] = declared_state(m["text"])  # again, so that new rules reach stored reports
+            # Again, so that new rules reach stored reports.
+            m["state"] = declared_state(m["text"])
+            m["last_pmc_addition"] = _last_addition(m["text"], "pmc", m["date"])
+            m["last_committer_addition"] = _last_addition(m["text"], "committer", m["date"])
         out.append(m)
     filed = [m for m in out if m["kind"] == "report"]
     fresh = new_sentences(filed[0]["text"], filed[1]["text"]) if len(filed) > 1 else None
@@ -615,6 +670,7 @@ def build_output(
         "follow_ups": None if minutes is None else follow_ups(pid, minutes, _back(today, MINUTES_MONTHS)),
         "decisions": cache["decisions"],
         "appointments": cache["appointments"],
+        "mysteries": [o for m in filed[:RECENT_REPORTS] for o in odd_dates(m["text"], m["date"], m["source"])],
     }
 
 

@@ -68,6 +68,16 @@ The minutes name each expected report that did not arrive. If the PMC files one
 or two months later, that report is **late**. After three months the next regular
 report is due, so the first one is **missed**.
 
+## Dates that cannot be right
+
+A report can say that a release came out on 2026-06-31, or on a day after the report itself.
+We do not use such a date for a release, a new committer or a new PMC member. The project page
+quotes the sentence under "Parsing Mysteries", from the four newest reports.
+
+- "5.19.7 was released on 2026-06-31" is quoted, because June has 30 days.
+- "Foo 2.0 will be released on 2027-01-01" is not, because it is a plan.
+- We do not suggest the right date. The mistake can be in the day, the month or the year.
+
 ## Known limits
 
 - The first version was tuned on the 2,487 reports published from December 2023 to
