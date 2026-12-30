@@ -59,6 +59,7 @@ from urllib.parse import urljoin, urlsplit
 
 from asf_access import Access, add_robots_option
 from cache_folder import add_cache_option, cache_folder
+from due_projects import add_due_option, due_projects
 
 SCAN = "https://whimsy.apache.org/public/site-scan.json"
 SCAN_PAGE = "https://whimsy.apache.org/site/project/"
@@ -445,7 +446,9 @@ def update(names: dict, data_dir: Path, fetch, today: date, render=None) -> dict
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
-    ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
+    choice = ap.add_mutually_exclusive_group()
+    choice.add_argument("--project", action="append", help="only this committee id (repeatable)")
+    add_due_option(choice)
     ap.add_argument("--browser", metavar="PATH", help="Chrome or Chromium, to read homepages that a script builds")
     add_cache_option(ap)
     add_robots_option(ap)
@@ -458,10 +461,11 @@ def main(argv=None) -> int:
     names = {
         c["id"]: c.get("name", c["id"]) for c in json.loads(access.open(COMMITTEES).body.decode("utf-8", "replace"))
     }
-    unknown = [p for p in args.project or [] if p not in names]
+    chosen = due_projects(access.json, names) if args.due else args.project or list(names)
+    unknown = [p for p in chosen if p not in names]
     if unknown:
         print(f"not in the committee list: {', '.join(unknown)}", file=sys.stderr)
-    wanted = {i: n for i, n in sorted(names.items()) if not args.project or i in args.project}
+    wanted = {i: n for i, n in sorted(names.items()) if i in chosen}
     docs = update(
         wanted, data_dir, fetch, datetime.now(UTC).date(), browser(args.browser, access) if args.browser else None
     )

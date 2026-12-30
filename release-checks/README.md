@@ -25,6 +25,7 @@ sources only.
 From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 release-checks/release_checks.py --project samza   # one project
+    python3 release-checks/release_checks.py --due             # all that are due at the next meeting
     python3 release-checks/release_checks.py --group 1         # all that report in Jan, Apr, Jul, Oct
     python3 release-checks/release_checks.py                   # every project
 

@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING
 
 from asf_access import Access, add_robots_option
 from cache_folder import add_cache_option, cache_folder
+from due_projects import add_due_option, due_projects
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -874,8 +875,10 @@ def atr_index(fetch, data_dir: Path, today: date, whole_days: int = WHOLE_DAYS) 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
-    ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
-    ap.add_argument(
+    choice = ap.add_mutually_exclusive_group()
+    choice.add_argument("--project", action="append", help="only this committee id (repeatable)")
+    add_due_option(choice)
+    choice.add_argument(
         "--group", type=int, choices=(1, 2, 3), help="only projects on this reporting cycle: 1 is Jan, Apr, Jul, Oct"
     )
     ap.add_argument(
@@ -898,9 +901,11 @@ def main(argv=None) -> int:
     # ATR's older records are copies, so take the date of the newest release by anyone.
     dates = [r[2] for c in (releases or {}).values() for r in c["released"] if r[2] <= today.isoformat()]
     catalog_date = day(max(dates)) if dates else None
-    wanted = args.project or [
-        i for i, c in sorted(committees.items()) if not args.group or c.get("reporting") == args.group
-    ]
+    wanted = args.project or (
+        due_projects(fetch, committees)
+        if args.due
+        else [i for i, c in sorted(committees.items()) if not args.group or c.get("reporting") == args.group]
+    )
     unknown = [p for p in wanted if p not in committees]
     if unknown:
         print(f"not in the committee list: {', '.join(unknown)}", file=sys.stderr)
