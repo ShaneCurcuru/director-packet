@@ -47,10 +47,10 @@ Test each question against the report's own words. Keep it only if all of these 
 
 1. It is about the project's health or independence, its releases, or its duty to the ASF. Wording,
    format, typing errors and missing website links are not for the Board.
-2. The report does not already explain it. A PMC that names a problem and says what it is doing needs
-   no question. Naming it without a plan is not enough if the project depends on it: "two developers of
-   one company do most of the work" can still need a question. A dormant or mature project that
-   says so needs none, unless it seems to have fewer than three PMC members who can act.
+2. The report does not already explain it. A PMC that is open about being small, quiet, dormant or
+   dependent on one or two people needs no question, with or without a plan, while its releases still get
+   three PMC votes. Ask if it cannot find three, if it does not mention a problem that the evidence
+   shows, or if "Issues for the Board: None" contradicts the rest of the report.
 3. The evidence stands without guessing. Open the source when a match could be a mistake: another
    component with the same version, someone who writes under another name, a phrase out of context.
 4. The answer could change something.
@@ -58,15 +58,20 @@ Test each question against the report's own words. Keep it only if all of these 
 Several checks can show one event: a late report also counts as a missed one. Ask once. Leave bots out of
 any count of people or reviews.
 
-Things that seldom pass: one missed or late report (a pattern over two years can), few new people for one quarter, a quiet quarter,
-nothing said about security.
+Things that seldom pass: missed or late reports once the PMC is reporting again, no new people, a quiet
+quarter, nothing said about security.
 
 Then read the report again for what the rules cannot see:
 
-- The PMC asks the Board for something, plainly or in passing. A risk that it states under "Issues for the
-  Board" is a request too, even without a question.
+- The PMC needs something that only the Board can give: a decision, a rule, a roll call, a new chair, or an
+  answer about its own reports. A risk to the project under "Issues for the Board" counts too, even
+  without a question, unless the PMC says what it is doing about it or that it needs nothing.
+  These do not count: a request that another team handles, an idea for ASF tools or reminders, and a
+  remark in passing.
 - The same promise has slipped twice, or the same problem or text comes back with nothing done.
-- The report claims something that the evidence contradicts.
+- The report claims something that the evidence contradicts, such as healthy communication on a list
+  where nobody writes.
+- Work goes on, but people hardly write to dev@: where are decisions made? Leave out automated mail.
 - Fewer than three PMC members seem able to act.
 - One person or one company decides what goes in. Who merges and who reviews is a sign, not proof.
 - A dispute, a legal or trademark matter, or a release without three votes by PMC members. A result mail
@@ -74,19 +79,21 @@ Then read the report again for what the rules cannot see:
 
 ## Answer
 
-For each project, one or more of these:
+Start with one of these two for each project. Most get the first.
 
-- **Nothing to raise**, with one sentence that says why.
-- **Raise**, with at most three points, the most important first. For each: the question to ask the
-  PMC, one or two sentences of evidence with dates, and a link to the source.
-- **The PMC asks**: quote the request, then suggest an answer and who at the ASF handles it: Infra for
-  accounts and services, Brand Management for trademarks, Legal Affairs for licenses, the Security
-  Team for vulnerabilities, Community Development for finding people, and the Board for roll calls, a new
-  chair or the Attic. If you are not sure, say so.
-- **For the Director**: something to know but not to ask, such as an open Board follow-up.
+**Nothing to raise**, with one sentence that says why. If the PMC asked for something that another team
+handles, add one line that names the team: Infra for accounts and services, Brand Management for
+trademarks, Legal Affairs for licenses, the Security Team for vulnerabilities, Community Development for
+finding people. Then stop. Do not add points that you decided against.
+
+**For the Board**, with at most three points, the most important first. If the Board has already followed
+up, start with that. Each point is one of these, never both:
+
+- **Ask the PMC**: the question, one or two sentences of evidence with dates, and a link to the source.
+- **Answer the PMC**: quote what it needs, then suggest an answer. If you are not sure, say so.
 
 Then one line on what could not be checked. Write questions that a volunteer would be glad to answer:
-short, open and without blame.
+short, open and without blame. Leave out details of security problems that are not public yet.
 
 Do not score or rank projects. Do not say that a report is approved: that is for the Directors. Do
 not send or post anything. Never add private mail or Board-only comments to these files.
