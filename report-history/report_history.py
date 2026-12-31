@@ -212,7 +212,7 @@ def declared_state(text: str) -> dict | None:
     words = " ".join(found.split())
     # Some reports run straight on into the next heading.
     words = re.split(r"\bissues? for the board\b", words, flags=re.I)[0].strip("[]. ")
-    if not words:
+    if not words or re.fullmatch(r"none|n/?a|insert your own data here", words, re.I):  # the template, not filled in
         return None
     for key, pattern in STATE_WORDS:
         if re.search(pattern, words[:60], re.I):
@@ -236,19 +236,42 @@ def _last_addition(text: str, kind: str, meeting: str) -> dict | None:
     label = "PMC members?" if kind == "pmc" else "committers?"
     # The name is optional, and must not run on to a date further down the report.
     name = r"((?:(?! #+ |\. [-*\u2022] |\d{4}-\d\d).)+?)"
-    none_new = re.search(rf"No new {label}\. Last addition was (?:made |{name} )?on (\d{{4}}-\d\d-\d\d)", flat, re.I)
+    none_new = re.search(rf"No new {label}\. (?:The )?Last addition was (?:made |{name} )?on {_DATE}", flat, re.I)
     if none_new:
-        right = _is_date(none_new[2]) and none_new[2] <= meeting
-        return {"name": none_new[1] or "Name not given", "date": none_new[2]} if right else None
-    role = r"to the PMC(?: and as (?:a )?committer)?" if kind == "pmc" else r"(?:to the PMC and )?as (?:a )?committer"
+        day = _iso(none_new[2])
+        return {"name": none_new[1] or "Name not given", "date": day} if day and day <= meeting else None
+    both = r"as (?:a )?(?:committer and (?:a )?PMC member|PMC member and (?:a )?committer)"
+    if kind == "pmc":
+        role = rf"(?:to the PMC(?: and as (?:a )?committer)?|{both}|as (?:a )?PMC(?: member)?)"
+    else:
+        role = rf"(?:{both}|(?:to the PMC and )?as (?:a )?committer)"
     # A name can hold a hyphen, but not the " - " or " * " that starts the next item.
     item = r"(?:^| )[-*\u2022] ((?:(?! [-*\u2022] ).){2,80}?)"
-    added = [a for a in re.findall(rf"{item} was added {role} on (\d{{4}}-\d\d-\d\d)", flat)]
-    added = [a for a in added if _is_date(a[1]) and a[1] <= meeting]
-    if added:
-        name, day = max(added, key=lambda a: a[1])
-        return {"name": name, "date": day}
-    return None
+    found = re.findall(rf"{item} was added {role} on {_DATE}", flat, re.I)
+    # The same without a list: the name opens a line that does not go on from the one before.
+    found += re.findall(
+        rf"(?:\A|(?<=[.:\d]\n)|(?<=\n\n))([^\W\d_][^\n:,()]{{1,50}}?) was added {role} on {_DATE}", text, re.I
+    )
+    # "Last PMC addition was NAME on DATE", "The latest committer was added on DATE". Not "committers or PPMC members".
+    who = r"PMC(?: members?)?" if kind == "pmc" else r"committers?(?: members?)?"
+    found += re.findall(
+        rf"\b(?:last|latest|newest|most recent)(?: new)? {who}(?: additions?)?(?: added)?(?: was| were| is)?:?"
+        rf"(?: (?!or )((?:(?! [-*\u2022] )[^\d#:?()]){{2,60}}?))??,?(?: \(?(?:added|elected))?(?: on)? \(?{_DATE}",
+        flat,
+        re.I,
+    )
+    added = []
+    for words, day in found:
+        words = re.sub(r"^(?:in|during) the (?:past|last) \w+, ", "", words, flags=re.I)
+        words = re.sub(r",? (?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day$", "", words).strip("-*\u2022 ,")
+        day = _iso(day)
+        if (
+            day
+            and day <= meeting
+            and not re.match(r"(?:the|removal|resignation|chair|meeting|vote|was|were)\b", words, re.I)
+        ):
+            added.append({"name": words or "Name not given", "date": day})
+    return max(added, key=lambda a: a["date"], default=None)
 
 
 def comparable_text(text: str) -> str:
@@ -412,7 +435,9 @@ def _iso(words: str) -> str | None:
 LONGEST_WORD = 200  # longer ones are addresses and the like, and slow to search
 # These are written so that a long word cannot be split in many ways, which takes very long.
 _STATED = [
-    re.compile(rf"(?<!\S)((?:\S+ ){{0,4}}[^\s\d]*\d\S*) (?:was|were|got) released (?:on )?{_DATE}", re.I),
+    re.compile(
+        rf"(?<!\S)((?:\S+ ){{0,4}}[^\s\d]*\d\S*)(?: \([^()]{{1,40}}\))? (?:was|were|got) released (?:on )?{_DATE}", re.I
+    ),
     re.compile(rf"\breleased ((?:\S+ ){{0,4}}[^\s\d]*\d\S*) on {_DATE}", re.I),
     re.compile(
         r"((?:[A-Za-z][\w/-]* ){0,4}\S*\d\.\d\S*?)"
@@ -439,7 +464,10 @@ def stated_release(text: str, meeting: str) -> dict | None:
             iso = _iso(day)
             name = re.sub(r"^.*(?:releases?:|\s[-*\u2022]|^[-*\u2022])\s*", "", name, flags=re.I).strip("-*\u2022 ,;:")
             name = re.sub(
-                r"^.*\b(?:was|is|releases?|latest|last|recently|afterwards|version)\b:? +(?=\S)", "", name, flags=re.I
+                r"^.*\b(?:was|is|releases?|latest|last|recently|afterwards|version)\b[:,]? +(?=\S)",
+                "",
+                name,
+                flags=re.I,
             )
             if iso and iso <= meeting and re.search(r"\d", name):
                 found.append({"name": re.sub(r"^[^\w\"']+", "", name), "date": iso})
