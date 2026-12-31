@@ -55,6 +55,47 @@ test("no votes, or unread lists, are unknown", () => {
   assert.match(row("unfinished-votes", { votes: gone }).found, /could not be read/);
 });
 
+test("a release with votes from fewer than three PMC members needs a person", () => {
+  const cast = (members, others = [], late = []) => ({ published: "2026-09-01", hours: 26, plus_ones: { members, late, others } });
+  const enough = vote("result", "2026-08-01", cast(["Ann", "Bob", "Kim"]));
+  assert.equal(row("few-votes", { votes: { list: [enough] } }).status, "met");
+  const got = row("few-votes", { votes: { list: [enough, vote("result", "2026-08-26", cast(["Ann"], [{ name: "Hui", joined: "2026-10-20" }, { name: "Zed", joined: null }]))] } });
+  assert.equal(got.status, "person");
+  assert.match(got.found, /"Foo 2026-08-26".* from 1 PMC member, Ann\. Also \+1, but not matched to the PMC as it is today: Hui \(joined the PMC on 2026-10-20\), Zed\. They may have left since, or use another name\. It closed after 26 hours\.$/);
+  assert.deepEqual(got.sources, ["https://l/2026-08-26"]);
+});
+
+test("a release that got its votes after the vote ended is named, not asked about", () => {
+  const list = [vote("result", "2026-08-26", { published: "2026-08-27", hours: 26, plus_ones: { members: ["Ann"], late: ["Bob", "Kim"], others: [] } })];
+  const got = row("few-votes", { votes: { list } });
+  assert.equal(got.status, "met");
+  assert.match(got.found, /only with votes after the end.*: "Foo 2026-08-26"/);
+  assert.deepEqual(got.sources, ["https://l/2026-08-26"]);
+});
+
+test("a vote called binding by someone the roster does not name leaves the answer unknown", () => {
+  const voted = (others) => [vote("result", "2026-08-26", { published: "2026-08-27", hours: 80, plus_ones: { members: ["Ann", "Bob"], late: [], others } })];
+  const got = row("few-votes", { votes: { list: voted([{ name: "Zed", joined: null, says_binding: true }]) } });
+  assert.equal(got.status, "unknown");
+  assert.match(got.found, /Zed on "Foo 2026-08-26"/);
+  assert.equal(row("few-votes", { votes: { list: voted([{ name: "Zed", joined: null, says_binding: false, maybe: true }]) } }).status, "unknown");
+  assert.equal(row("few-votes", { votes: { list: voted([{ name: "Hui", joined: "2026-10-20", says_binding: true }]) } }).status, "person");
+});
+
+test("the PMC member who called the vote can be the third", () => {
+  const voted = (members) => [vote("result", "2026-08-07", { published: "2026-08-11", hours: 97, plus_ones: { members, late: [], caller: "Ryan", others: [] } })];
+  const got = row("few-votes", { votes: { list: voted(["Ann", "Bob"]) } });
+  assert.equal(got.status, "met");
+  assert.match(got.found, /called the vote and did not write \+1: "Foo 2026-08-07"/);
+  assert.match(row("few-votes", { votes: { list: voted(["Ann"]) } }).found, /Ryan called the vote and did not write \+1/);
+});
+
+test("votes that were not counted are unknown", () => {
+  assert.equal(row("few-votes", { votes: { list: [vote("result", "2026-08-01", { plus_ones: null })] } }).status, "unknown");
+  assert.equal(row("few-votes", { votes: { list: [vote("result", "2026-08-01")] } }).status, "unknown"); // collected before votes were counted
+  assert.match(row("few-votes", { votes: gone }).found, /could not be read/);
+});
+
 test("release files", () => {
   assert.equal(row("release-files").status, "met");
   assert.equal(row("release-files", { files: { no_signature: [file("a.zip")] } }).status, "person");

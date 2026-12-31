@@ -29,6 +29,9 @@ modules. Reads three public sources and writes
     What is the usual gap between releases? Which votes ended there?
   - https://lists.apache.org/ for all other release votes, which ATR does not have:
     which have a result, were cancelled or replaced, or never got a result?
+    How many PMC members voted for a version that was released?
+  - https://whimsy.apache.org/public/ for the members of each PMC (from LDAP), and when they
+    joined (from committee-info).
   - comdev-metrics, on https://projects.apache.org/, for the list of committees.
 
 A vote is never counted as a release: only ATR says what was published.
@@ -38,11 +41,14 @@ See README.md for the file format.
 """
 
 import argparse
+import difflib
+import hashlib
 import json
 import os
 import re
 import statistics
 import sys
+import unicodedata
 import urllib.parse
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
@@ -59,8 +65,11 @@ ARCHIVE = "https://lists.apache.org/"
 ATR = "https://releases.apache.org/"  # Apache Trusted Releases, the first source for all release data
 CATALOG = "https://release-catalog.apache.org/"  # the same data as pages, for people. Only linked, never read
 COMMITTEES = "https://projects.apache.org/metrics/data/_cache/committees.json"
+LDAP = "https://whimsy.apache.org/public/public_ldap_projects.json"
+PEOPLE = "https://whimsy.apache.org/public/public_ldap_people.json"
+COMMITTEE_INFO = "https://whimsy.apache.org/public/committee-info.json"
 SCHEMA = 1  # format of the files other modules read
-PARSER = 5  # bump when digest() changes: cached mail is fetched again
+PARSER = 7  # bump when digest() changes: cached mail is fetched again
 DELAYS = {"releases.apache.org": 7.2}  # its documentation allows 500 requests an hour
 ATR_ROWS = 1000  # releases to ask for at a time
 VOTE_DAYS = 365  # how far back votes are read
@@ -70,6 +79,7 @@ PUBLISH_DAYS = 90  # a release belongs to a vote if published within this many d
 GAP_YEARS = 5  # releases considered for the usual gap
 SAME_RELEASE_DAYS = 7  # releases this close together count as one
 MIN_GAPS = 4  # fewer gaps than this give no "usual"
+NEEDED_VOTES = 3  # by PMC members, for a release
 RECHECK_DAYS = 20  # a run for many projects looks at files that lacked something again after this
 WHOLE_DAYS = 30  # and reads the whole list of releases again after this
 WHOLE_DAYS_ONE = 90  # the same for --project, so that a Refresh button is quick
@@ -261,7 +271,9 @@ FAILED = re.compile(
     re.I,
 )
 NOT_PASSED = re.compile(
-    r"\b(?:vote|candidate|rc-?\d*)\b(?:[^.!?]|(?<=\d)\.(?=\d)){0,60}?\b(?:did|does|has) not pass(?:ed)?\b(?! yet)", re.I
+    r"\b(?:vote|candidate|rc-?\d*)\b(?:[^.!?]|(?<=\d)\.(?=\d)){0,60}?\b(?:did|does|has) not pass(?:ed)?\b(?! yet)"
+    r"|\bnot enough (?:\+1 |binding |\(?binding\)? )*votes were\b",
+    re.I,
 )
 # Next to "I'm closing this vote", these mean that it did not pass.
 NEXT_TRY = re.compile(
@@ -272,7 +284,7 @@ NEXT_TRY = re.compile(
 UNSURE = re.compile(r"\b(?:if|once|when|unless|until|tomorrow)\b|\?", re.I)
 # These often describe the rules of a vote or a wish. They do not matter where they lead
 # up to a decision: "after 72 hours, the vote passes", "it needs a fix, so I'm cancelling this vote".
-RULES = re.compile(r"\b(?:after|before|needs?|require[sd]?|minimum|at least|would|should|not)\b|n't\b", re.I)
+RULES = re.compile(r"\b(?:after|before|needs?|require[sd]?|minimum|at least|able to|would|should|not)\b|n't\b", re.I)
 DECIDED = re.compile(
     r"\bI(?:'m| am) (?:cancell?|clos)ing (?:this|the)\b"
     r"|\bvote (?:is|has) (?:now |hereby )?(?:cancell?ed|withdrawn|failed)\b",
@@ -280,14 +292,22 @@ DECIDED = re.compile(
 )
 
 
+def own_text(body: str | None) -> str:
+    """A mail without the text it quotes. Each quote becomes a full stop."""
+    own = re.split(
+        r"^-+ ?(?:Original|Replied) Message|^From:\s",
+        (body or "").replace("\u2019", "'").replace("\uff0b", "+"),
+        maxsplit=1,
+        flags=re.M,
+    )[0]
+    return re.sub(r"^On .{0,200}?wrote:\s*$|^\s*>.*$", ". ", own, flags=re.M)
+
+
 def closing_words(body: str | None) -> str | None:
     """What a mail says about the vote: "result" (it passed, or the result follows),
     "cancel", "failed" (weaker words than a cancel), "closed" (no outcome given),
     "mistake" (sent to the wrong list, or names the wrong version), or None."""
-    own = re.split(
-        r"^-+ ?(?:Original|Replied) Message|^From:\s", (body or "").replace("\u2019", "'"), maxsplit=1, flags=re.M
-    )[0]
-    own = " ".join(re.sub(r"^On .{0,200}?wrote:\s*$|^\s*>.*$", ". ", own, flags=re.M).split())
+    own = " ".join(own_text(body).split())
     closed = False
     for sentence in re.split(r"(?<=[.!?])\s+", own):
         if UNSURE.search(sentence):
@@ -314,14 +334,254 @@ def closing_words(body: str | None) -> str | None:
     return ("failed" if NEXT_TRY.search(own) else "closed") if closed else None
 
 
+# --- Who voted (pure functions) ---
+
+ALIKE = 0.93  # one letter in fifteen
+
+# Not the choices in a call for votes, "[ ] +1 approve", or a count, "3 +1 votes". "- 1 typo" is a list item.
+SIGN = re.compile(
+    r"(?:^|(?<=[\s*_(:,.\"'`]))(?<!\] )(?<!\d )(?<!\dx )(?<!x )(\+ ?|-)1(?:00+)?(?![\d.]*\d|s\b|'s\b)", re.M
+)
+# A ticked choice: "[x] +1 approve", or the grade that Struts votes on.
+TICKED = re.compile(r"\[ ?[xX] ?\]\s*(?:([+-]) ?1\b|(?:General Availability|GA)\b)")
+KEPT = re.compile(r"\[([+-])1\]")  # one choice left of several: "[+1] approve"
+OWN_VOTE = re.compile(
+    r"\bmy (?:own |binding |vote:? |\()*\+ ?1|\+ ?1 (?:\(?binding\)? )?(?:from (?:me|myself)|by me|myself)\b", re.I
+)
+SAYS_BINDING = re.compile(
+    r"\+ ?1\W{0,5}(?:vote\W{1,3}|(?:from|by) (?:me|my side)\W{1,3})?(?<!non-)(?<!non )binding\b"
+    r"|(?<!non-)(?<!non )\bbinding:? \+ ?1\b",
+    re.I,
+)
+LETTERS = str.maketrans({"ł": "l", "ø": "o", "đ": "d", "ı": "i", "ß": "ss", "æ": "ae"})
+
+
+def cast(body: str | None, closing: bool) -> str | None:
+    """The vote in a mail: "+1", "-1" or None. ``closing``: the mail opens or closes the
+    vote, so a +1 in it counts only if the sender calls it their own."""
+    own = own_text(body)
+    if closing:
+        return "+1" if OWN_VOTE.search(" ".join(own.split())) else None
+    signs = list(SIGN.finditer(own))
+    if len({m[1][0] for m in signs}) > 1:  # "Was -1, fixed now: +1", or "+1 (binding)" and a remark on -1
+        first = [m for m in signs if not own[: m.start()].rpartition("\n")[2].strip(" *_")]
+        signs = [m for m in signs if re.match(r"\W{0,3}binding", own[m.end() :], re.I)] or first or signs
+    if signs:
+        return f"{signs[-1][1][0]}1"
+    if m := TICKED.search(own):
+        return f"{m[1] or '+'}1"
+    kept = set(KEPT.findall(own))
+    return f"{kept.pop()}1" if len(kept) == 1 else None
+
+
+def words(name: str) -> list[str]:
+    """A name in plain small letters: "José Ñu-Lee" is jose, nu, lee."""
+    plain = unicodedata.normalize("NFKD", name.lower().translate(LETTERS))
+    return re.findall(r"[a-z0-9]+", "".join(c for c in plain if not unicodedata.combining(c)))
+
+
+def spellings(name: str) -> list[list[str]]:
+    """Jörg is also written Joerg."""
+    german = unicodedata.normalize("NFC", name.lower()).translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue"}))
+    return [words(name), words(german)]
+
+
+def alike(a: list[str], b: list[str]) -> int:
+    """How sure it is that two names are one person's. 3: the same words. 2: Kim J. Lee, K. Lee, Kim L or
+    Kimberly Lee for Kim Lee, and long names that differ by one letter. 1: it could be, such as
+    Andy and Andrew Lee, or Wei Li and Li Wei Zhang. 0: no."""
+    if "".join(a) == "".join(b) or sorted(a) == sorted(b):
+        return 3 if a else 0
+    if min(len(a), len(b)) < 2:
+        return 0
+    if {a[0], a[-1]} == {b[0], b[-1]}:
+        return 2
+    first, last = (sorted(pair, key=len) for pair in ((a[0], b[0]), (a[-1], b[-1])))
+    if a[-1] == b[-1] and first[1].startswith(first[0]):
+        return 2
+    if a[:-1] == b[:-1] and last[0] == last[1][0]:
+        return 2
+    if a[0] == b[0] and difflib.SequenceMatcher(None, "".join(a), "".join(b)).ratio() > ALIKE:
+        return 2
+    return int(set(a) <= set(b) or set(b) <= set(a) or (a[-1] == b[-1] and first[0][:2] == first[1][:2]))
+
+
+def names(m: dict) -> list[str]:
+    """LDAP and committee-info can have different names for one member."""
+    return [m["name"], *([m["also"]] if m.get("also") else [])]
+
+
+def member(sender: str, roster: dict) -> tuple[str | None, bool]:
+    """The id of the PMC member with this name, or None. Then also: could it still be one of them?"""
+    name = sender.lower().removesuffix(".apache.org")  # some mail has only an id, "kim.apache.org"
+    if (pid := "".join(words(name))) in roster:
+        return pid, True
+    sure = {
+        i: max(alike(a, b) for a in spellings(name) for n in names(m) for b in spellings(n)) for i, m in roster.items()
+    }
+    best = max(sure.values(), default=0)
+    found = [i for i, n in sure.items() if n == best]
+    return found[0] if best > 1 and len(found) == 1 else None, best > 0
+
+
+# What the names on a line, or in the lines under it, did.
+FOR = r"\+ ?1s?\b|(?<!non-)(?<!non )(?<!nonbinding)\bbinding\b|\bin favou?r\b|\bvotes? (?:from|by)\b|\bapproved by\b"
+NOT_FOR = r"(?<![\w.])- ?1\b|(?<![\w.])[+-]?0\b|\bnon-? ?binding\b"
+NONE_OF = re.compile(r"\b(?:no|zero|0|without(?: any)?)\s+(?:[\w()]+\s+)?(?:[+-] ?[01]\b|non-?binding)[^.,;:]*", re.I)
+STANCE = re.compile(f"(?P<no>{NOT_FOR})|(?P<yes>{FOR})", re.I)
+
+
+def in_favour(body: str | None) -> list[str]:
+    """The parts of a result that name people who voted +1: on a line with +1, or in a list under one."""
+    out, state = [], False
+    for raw in own_text(body).splitlines():
+        line = NONE_OF.sub("", raw)
+        marks = list(STANCE.finditer(line))
+        if re.search(r"\b(?:thanks?|thank you|regards|cheers)\b", line, re.I) and not marks:
+            state = False
+        elif not marks:
+            out += [line] if state else []
+        else:
+            # "Non-binding +1: Ann" is not binding, whichever comes first. Other marks split the line.
+            if re.search(r"non-? ?binding", line, re.I) and len({m.lastgroup for m in marks}) == 2:
+                parts = re.split(r"(?=\bnon-? ?binding)", line, maxsplit=1, flags=re.I)
+                kept = "" if re.search(r"\+ ?1\W*$", parts[0]) else parts[0]
+                out.append(kept)
+                state = False
+                continue
+            start = 0
+            for m, after in zip(marks, [*marks[1:], None], strict=True):
+                state = m.lastgroup == "yes"
+                stop = after.start() if after else len(line)
+                out += [line[start:stop]] if state else []
+                start = stop
+    return out
+
+
+def named_in(body: str | None, roster: dict, signers: set) -> list[str]:
+    """The PMC members that a result counts as +1. The names of the ``signers`` at the end are signatures."""
+    last = [" ".join(words(line)) for line in own_text(body).splitlines() if words(line)][-3:]
+    parts = in_favour(body)
+    # A line of nothing but ids: "kim ann bobr"
+    listed = {i for p in parts if (ids := p.lower().split()) and all(i in roster for i in ids) for i in ids}
+    found = []
+    for pid, m in roster.items():
+        mine = [p for p in parts if pid not in signers or "+" in p or " ".join(words(p)) not in last]
+        text = " \n ".join(" ".join(words(p)) for p in mine)
+        # An id can be a common word, so it counts only where it is all that an item says.
+        items = {
+            re.sub(r"^\W*(?:from |by )?|\W*$", "", i.lower())
+            for p in mine
+            for i in re.split(r"[,;:()|]|\s-\s|\+ ?1\b", p)
+        }
+        forms = []
+        for n in (w for name in names(m) for w in spellings(name)):
+            if len(n) > 1:  # with or without a middle name
+                forms += [rf"{n[0]}(?: \w+){{0,2}} {n[-1]}", " ".join(reversed(n))]
+        if pid.lower() in items | listed or any(re.search(rf"(?<!\w)(?:{f})(?!\w)", text) for f in forms):
+            found.append(pid)
+    return found
+
+
+def voter(m: dict, roster: dict) -> str | None:
+    """The PMC member who sent a mail: by Apache id if the mail was opened and has one, or else by name."""
+    if m.get("asf_id"):
+        return m["asf_id"] if m["asf_id"] in roster else None
+    return member(m["sender"], roster)[0]
+
+
+def closes(m: dict, v: dict) -> bool:
+    """Whether a mail sums up the vote: it is marked, or the caller says how the vote ended. "+1, the release
+    passed my tests" by anyone else does not."""
+    return m["marked"] or (bool(m["says"]) and m["sender"].lower() == v["mail"]["sender"].lower())
+
+
+def vote_of(m: dict, v: dict) -> str | None:
+    return m["own_vote"] if m is v["mail"] or closes(m, v) else m["vote"]
+
+
+def to_open(v: dict, roster: dict) -> list[dict]:
+    """The mails to read in full before a vote is said to be short, the likeliest to help first."""
+    end = v["closed"] and v["closed"][1]
+    mails = [m for m in (*([end] if end else []), v["mail"], *v["replies"]) if "named" not in m]
+    unique = {id(m): m for m in mails}.values()
+
+    def rank(m: dict) -> int:
+        known = voter(m, roster)
+        if m is end or closes(m, v):
+            return 0
+        if m["vote"]:
+            return 1 if m["asf"] and not known else 9  # a plain vote by a known name needs no look
+        return 2 if known or m["asf"] else 3
+
+    return [m for m in sorted(unique, key=rank) if rank(m) < 9]
+
+
+def count_votes(v: dict, row: dict, roster: dict) -> dict:
+    """Who voted +1 on a release, and which of them were on the PMC when the vote ended.
+    Votes that came after that are kept apart, in ``late``. ``caller`` is the PMC member who
+    called the vote, if they never wrote +1: some results count them."""
+    if v["closed"]:
+        end = v["closed"][1]["at"]
+    else:  # no mail closed it
+        end = max(row["published"] or "", (day(v["at"]) + timedelta(days=OPEN_DAYS)).isoformat()) + "T23:59"
+    # Not twice: the mail that closed the vote is often a reply too.
+    mails = list({id(m): m for m in (v["mail"], *v["replies"], *([v["closed"][1]] if v["closed"] else []))}.values())
+    last = {}
+    for m in sorted(mails, key=lambda m: m["at"]):
+        if vote_of(m, v):
+            last[voter(m, roster)] = vote_of(m, v)
+    against = {pid for pid, vote in last.items() if vote == "-1"}
+
+    def plus(some: list[dict], until: str) -> tuple[set, dict]:
+        last = {voter(m, roster) or " ".join(words(m["sender"])) or m["sender"]: m for m in some if vote_of(m, v)}
+        # A result can count votes that were sent elsewhere, or in words not known here.
+        named = {
+            i
+            for m in some
+            if closes(m, v) or (v["closed"] and m is v["closed"][1])
+            for i in m.get("named") or []
+            # A caller can write -1 on one part of a release, or about someone else's.
+            # Their own result is their last word.
+            if i in roster and (i not in against or i == voter(m, roster))
+        }
+        ids, others = named, {}
+        for m in last.values():
+            if vote_of(m, v) == "+1":
+                pid = voter(m, roster)
+                ids |= {pid} if pid else set()
+                if not pid or roster[pid]["date"] > until:
+                    others[m["sender"]] = (
+                        roster[pid]["date"] if pid else None,
+                        m["binding"],
+                        not pid and not m.get("asf_id") and member(m["sender"], roster)[1],
+                    )
+        return {i for i in ids if roster[i]["date"] <= until}, others
+
+    members, others = plus([m for m in mails if m["at"] <= end], end[:10])
+    late, _ = plus([m for m in mails if m["at"] > end], "9999")
+    caller = voter(v["mail"], roster)
+    silent = caller and caller not in members | late | against and roster[caller]["date"] <= end[:10]
+    return {
+        "members": sorted(roster[i]["name"] for i in members),
+        "caller": roster[caller]["name"] if silent else None,
+        "late": sorted(roster[i]["name"] for i in late - members),
+        "others": [
+            {"name": n, "joined": d, "says_binding": b, "maybe": may} for n, (d, b, may) in sorted(others.items())
+        ],
+    }
+
+
 def digest(email: dict) -> dict | None:
     """What the cache keeps of one mail, or None if it is not vote mail.
     Never the text or an address."""
     name = re.match(r"<?([\w-]+)", email.get("list_raw") or "")
     subject = " ".join((email.get("subject") or "").split())[:300]
-    if email.get("private") or not name or TOOL_LIST.search(name[1]) or not parse_subject(subject):
+    if email.get("private") or not name or TOOL_LIST.search(name[1]) or not (p := parse_subject(subject)):
         return None
     sender = re.sub(r"\s*<.*|\s+via [\w.-]+(?=\"|\s*<|$)", "", email.get("from") or "").strip("\"' ")
+    if "@" in sender or not sender:  # no name. Keep people apart without their address
+        sender = f"(no name {hashlib.sha256((email.get('from') or '').encode()).hexdigest()[:4]})"
     return {
         "at": datetime.fromtimestamp(email["epoch"], UTC).isoformat(timespec="minutes")[:16],
         "subject": subject,
@@ -330,7 +590,19 @@ def digest(email: dict) -> dict | None:
         "id": email.get("mid") or email.get("id") or "",
         "message": email.get("message-id") or "",
         "parent": (email.get("in-reply-to") or "").strip(),
-        "says": closing_words(email.get("body")),
+        "marked": p["kind"] != "start",
+        "asf": (email.get("from") or "").rstrip("> ").endswith("@apache.org"),
+        **findings(email.get("body")),
+    }
+
+
+def findings(body: str | None) -> dict:
+    """What the text of a mail says. ``own_vote`` is for mail that opens or closes a vote: see cast()."""
+    return {
+        "says": closing_words(body),
+        "binding": bool(SAYS_BINDING.search(own_text(body))),
+        "vote": cast(body, closing=False),
+        "own_vote": cast(body, closing=True),
     }
 
 
@@ -445,12 +717,38 @@ def follow(mails: list[dict], pid: str) -> list[dict]:
 
 
 def find_votes(
-    mails: list[dict], pid: str, released: list[tuple], today: date, catalog_date: date | None
+    mails: list[dict],
+    pid: str,
+    released: list[tuple],
+    today: date,
+    catalog_date: date | None,
+    roster: dict | None = None,
 ) -> list[dict]:
     """Every release vote started in ``mails``, newest first, and how it ended.
     ``released`` is what atr_index() has for the project."""
     votes = follow(mails, pid)
-    return [finish(v, votes, released, today, catalog_date) for v in reversed(votes)]
+    out = []
+    for v in reversed(votes):
+        row = finish(v, votes, released, today, catalog_date)
+        plus = count_votes(v, row, roster) if roster and countable(v, row, roster) else None
+        if plus and roster and len(plus["members"]) < NEEDED_VOTES and to_open(v, roster):
+            plus = None  # a mail that could hold a vote was not read
+        out.append({**row, "plus_ones": plus})
+    return out
+
+
+def countable(v: dict, row: dict, roster: dict) -> bool:
+    """Only the last vote on a version, held when the project had this PMC, that passed or led to a
+    release. The catalogue lacks many releases, so one that passed counts without an entry there, if
+    a mail says that it passed."""
+    passed = (
+        row["state"] == "result" and v["closed"] and v["closed"][0] == "result" and v["closed"][1]["says"] == "result"
+    )
+    return bool(
+        (row["published"] or passed)
+        and not row["retried"]
+        and v["at"][:10] >= min((m["date"] for m in roster.values() if m["date"]), default="")
+    )
 
 
 def finish(v: dict, votes: list[dict], released: list[tuple], today: date, catalog_date: date | None) -> dict:
@@ -500,8 +798,14 @@ def finish(v: dict, votes: list[dict], released: list[tuple], today: date, catal
         "state": state,
         "started": v["at"][:10],
         "ended": end and end[0],
+        "hours": round(
+            (datetime.fromisoformat(v["closed"][1]["at"]) - datetime.fromisoformat(v["at"])).total_seconds() / 3600
+        )
+        if v["closed"]
+        else None,
         "published": published if state in ("result", "published") else None,
         "followed": bool(later or published),
+        "retried": bool(next_try),
         "list": v["mail"]["list"],
         "source": source,
         "end_source": end and end[1],
@@ -591,11 +895,63 @@ def read_in_full(
         last = [m for m in v["replies"] if m["sender"].lower() == caller][-FULL_MAILS:] + v["replies"][-2:]
         for m in last:
             if not m.get("full"):
-                body = fetch(f"{ARCHIVE}api/email.lua?id={urllib.parse.quote(m['id'])}").get("body") or ""
-                m["says"], m["full"] = closing_words(body), True
+                open_mail(m, v, None, fetch)
 
 
-def votes_part(cache: dict, pid: str, released: list[tuple], catalog_date: date | None, fetch, today: date) -> dict:
+def open_mail(m: dict, v: dict, roster: dict | None, fetch) -> None:
+    """Read one mail in full and keep what it says. Notes the sender's Apache id, which lists of mail do not show."""
+    doc = fetch(f"{ARCHIVE}api/email.lua?id={urllib.parse.quote(m['id'])}")
+    if found := re.search(r"([\w.-]+)@apache\.org>?\s*$", doc.get("from_raw") or ""):
+        m["asf_id"] = found[1].lower()
+    body = doc.get("body") or ""
+    new = findings(body)
+    m |= {**new, "vote": new["vote"] or m["vote"], "own_vote": new["own_vote"] or m["own_vote"], "full": True}
+    if roster is not None:
+        m["named"] = named_in(body, roster, {voter(v["mail"], roster), voter(m, roster)} - {None})
+
+
+def read_votes_in_full(
+    mails: list[dict], pid: str, released: list[tuple], today: date, catalog_date: date | None, roster: dict, fetch
+) -> str | None:
+    """Before a release is said to have too few votes, read its result, its call and every reply that
+    could hold a vote. Each mail is read once. Returns why a mail could not be read, if one could not:
+    the votes that need it stay unknown."""
+    problem = None
+    for v in follow(mails, pid):
+        # A result that does not say how it went in its first words is read before anything is decided.
+        if v["closed"] and v["closed"][0] == "result" and not v["closed"][1]["says"] and "named" not in v["closed"][1]:
+            problem = attempt_open(v["closed"][1], v, roster, fetch) or problem
+    votes = follow(mails, pid)
+    for v in votes:
+        row = finish(v, votes, released, today, catalog_date)
+        if not countable(v, row, roster):
+            continue
+        for m in to_open(v, roster):
+            if len(count_votes(v, row, roster)["members"]) >= NEEDED_VOTES:
+                break
+            if why := attempt_open(m, v, roster, fetch):
+                problem = why
+                break  # this vote stays unknown, whatever the others say
+    return problem
+
+
+def attempt_open(m: dict, v: dict, roster: dict, fetch) -> str | None:
+    try:
+        open_mail(m, v, roster, fetch)
+    except (OSError, ValueError) as e:
+        return str(e) or type(e).__name__
+    return None
+
+
+def votes_part(
+    cache: dict,
+    pid: str,
+    released: list[tuple],
+    catalog_date: date | None,
+    fetch,
+    today: date,
+    roster: dict | None = None,
+) -> dict:
     old, status, detail = cache.get("votes"), "ok", None
     start = today - timedelta(days=VOTE_DAYS)
     try:
@@ -605,6 +961,8 @@ def votes_part(cache: dict, pid: str, released: list[tuple], catalog_date: date 
         mails = [*kept.values(), *(m for m in new if m["id"] not in kept)]
         old = cache["votes"] = {"checked": today.isoformat(), "mails": mails}
         read_in_full(mails, pid, released, today, catalog_date, fetch)
+        if roster and (why := read_votes_in_full(mails, pid, released, today, catalog_date, roster, fetch)):
+            raise OSError(why)
     except (OSError, ValueError) as e:
         print(f"  {pid} votes: {e}", file=sys.stderr)
         status, detail = "degraded", f"not all vote mail could be read ({e})"
@@ -616,7 +974,7 @@ def votes_part(cache: dict, pid: str, released: list[tuple], catalog_date: date 
         "checked": old["checked"],
         "from": start.isoformat(),
         "to": old["checked"],
-        "list": find_votes(old["mails"], pid, released, today, catalog_date),
+        "list": find_votes(old["mails"], pid, released, today, catalog_date, roster),
     }
 
 
@@ -743,6 +1101,7 @@ def update_project(
     fetch,
     today: date,
     catalog_date: date | None,
+    roster: dict | None = None,
     recheck: int | None = RECHECK_DAYS,
 ) -> dict:
     """Refresh one project and write its file. ``releases`` is what atr_index() has for
@@ -774,7 +1133,7 @@ def update_project(
     files = files_part(cache, pid, releases and releases["current"], fetch, today, recheck)
     # Files written before 2026-12-27 have no votes from ATR.
     rows = [tuple([*r, None, None][:5]) for r in dated["list"]] if dated else []
-    votes = votes_part(cache, pid, rows, day(dated["newest"]) if dated else None, fetch, today)
+    votes = votes_part(cache, pid, rows, day(dated["newest"]) if dated else None, fetch, today, roster)
     gap = (
         {"status": "missing", "detail": "the release catalog could not be read"}
         if not dated
@@ -874,6 +1233,25 @@ def atr_index(fetch, data_dir: Path, today: date, whole_days: int = WHOLE_DAYS) 
     return out
 
 
+def rosters(fetch) -> dict[str, dict]:
+    """The PMC of each project: {id: {"name": ..., "also": another name, "date": day of joining}}.
+    LDAP says who is on the PMC and what they are called. It has no join dates, so those,
+    and a second spelling of the name, come from committee-info."""
+    projects, people, info = fetch(LDAP)["projects"], fetch(PEOPLE)["people"], fetch(COMMITTEE_INFO)["committees"]
+    out = {}
+    for pid, project in projects.items():
+        joined = info.get(pid, {}).get("roster", {})
+        out[pid] = {
+            i: {
+                "name": (people.get(i) or joined.get(i) or {"name": i})["name"],
+                "also": joined.get(i, {}).get("name"),
+                "date": joined.get(i, {}).get("date") or "",
+            }
+            for i in project["owners"]
+        }
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     choice = ap.add_mutually_exclusive_group()
@@ -899,6 +1277,11 @@ def main(argv=None) -> int:
     except (OSError, ValueError, KeyError, TypeError) as e:
         print(f"Apache Trusted Releases: {e}", file=sys.stderr)
         releases = None
+    try:
+        pmcs = rosters(fetch)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"PMC rosters: {e}", file=sys.stderr)
+        pmcs = {}
     # ATR's older records are copies, so take the date of the newest release by anyone.
     dates = [r[2] for c in (releases or {}).values() for r in c["released"] if r[2] <= today.isoformat()]
     catalog_date = day(max(dates)) if dates else None
@@ -921,6 +1304,7 @@ def main(argv=None) -> int:
             fetch,
             today,
             catalog_date,
+            pmcs.get(pid),
             recheck,
         )
         failed += doc["status"] == "degraded" or bool(doc.get("failed"))
