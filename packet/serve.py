@@ -418,7 +418,9 @@ def main(argv=None) -> int:
         f"Collected data: {folder.parent}",
         flush=True,
     )
-    for name in ("SIGTERM", "SIGHUP"):  # being told to stop, and a closed terminal, end a run like Ctrl+C
+    # Being told to stop, and a closed terminal, end a run like Ctrl+C. A script that starts this server in the
+    # background makes it ignore SIGINT. A collector would do the same, and could not note its waits.
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), signal.default_int_handler)
     metrics.start_ahead()
