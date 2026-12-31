@@ -149,6 +149,9 @@ export function compareRelease(report, releases, t = THRESHOLDS) {
   return { kind: listed ? "agree" : "unlisted", stated, catalog };
 }
 
+/** A version may be published this many days after its vote began. */
+const VOTE_BEFORE_DAYS = 45;
+
 // --- Rules ---
 // `needs` names the evidence a rule reads. An inner list means any one of them.
 // `expects` is what "met" stands for.
@@ -612,6 +615,33 @@ export const RULES = [
         question: "Can the missing files be added, or the old release be archived?",
         because: `Of ${of}, the catalog shows ${found.map(([l, what]) => `${what} for ${total(l)} (such as ${l[0].files[0]})`).join(", and ")}.${looked < files.checked ? ` Some were last looked at on ${looked}, so check the catalog before asking.` : ""}`,
         sources: [...new Set(found.flatMap(([l]) => l.map((f) => f.source)))].slice(0, 5),
+      };
+    },
+  },
+  {
+    id: "unvoted-versions", area: "Releases", needs: ["channels", "releases", "releaseChecks"],
+    expects: "Every published version had a vote",
+    asks: ["Was there a vote on these versions?"],
+    about: "A release needs a vote by the PMC. A version put on GitHub, PyPI, npm or crates.io reaches users as a release, whatever the project calls it.",
+    how: () => `Looks for versions published in the past year on GitHub, PyPI, npm and crates.io that are not in the release catalog, and had no vote on the public lists, or only one that was cancelled. Versions marked as candidates, betas or test builds are left out, and so are the first ${VOTE_BEFORE_DAYS} days, because their votes may be older than the mail that was read. Numbers alone are compared: if another component has the same version, it is missed.`,
+    check(e) {
+      const { votes } = e.releaseChecks.doc;
+      if (!votes?.list || votes.status === "missing") return { unknown: "Votes could not be read." };
+      const short = (v) => v?.toLowerCase().replace(/(?:\.0)+$/, "");
+      const released = new Set(e.releases.all.map((r) => short(version(r.name))));
+      const voteOn = (v) => votes.list.filter((x) => x.versions.map(short).includes(short(v)));
+      const seen = e.channels.doc.packages.flatMap((p) => p.versions
+        .filter((v) => days(votes.from, v.date) > VOTE_BEFORE_DAYS).map((v) => ({ ...v, name: p.name, channel: p.channel, source: p.source })));
+      if (!seen.length) return { unknown: "No versions from the past year were found on GitHub, PyPI, npm or crates.io." };
+      const missing = seen.filter((v) => !released.has(short(v.version)));
+      // A vote without a clear end is for the check of unfinished votes.
+      const odd = missing.filter((v) => voteOn(v.version).every((x) => x.state === "cancelled"));
+      if (!odd.length) return { met: `All ${plural(seen.length, "version")} found on these sites are in the release catalog or had a vote.` };
+      const what = (v) => `${v.name} ${v.version} on ${v.channel}, ${v.date}${voteOn(v.version).length ? " (its vote was cancelled)" : ""}`;
+      return {
+        question: "Was there a vote on these versions?",
+        because: `Not in the release catalog, and no vote found that could have approved them: ${odd.slice(0, 5).map(what).join("; ")}${odd.length > 5 ? `; and ${odd.length - 5} more` : ""}.`,
+        sources: [...new Set(odd.flatMap((v) => [v.source, ...voteOn(v.version).map((x) => x.source)]))],
       };
     },
   },

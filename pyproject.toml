@@ -38,6 +38,7 @@ testpaths = [
   "code-reviews",
   "list-activity",
   "packet",
+  "release-channels",
   "release-checks",
   "report-history",
   "roster-changes",

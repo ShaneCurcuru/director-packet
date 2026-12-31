@@ -147,6 +147,24 @@ test("degraded evidence is marked", () => {
   assert.deepEqual(ask(e).questions.map((q) => [q.id, q.partial]), [["no-release", true]]);
 });
 
+test("a published version without a vote", () => {
+  const row = (versions, { released = [], votes = [] } = {}) => ask(healthy({
+    channels: { status: "ok", doc: { packages: [{ channel: "GitHub", name: "apache/foo", source: "g", versions }] } },
+    releases: { status: "ok", source: "c", all: released.map((name) => ({ name, date: "2026-05-01" })), last: { name: "Foo 9.9", date: "2026-05-01" } },
+    releaseChecks: { status: "ok", doc: { files: { status: "missing" }, cadence: { status: "missing" }, votes: { status: "ok", from: "2025-12-30", list: votes } } },
+  })).evidence.find((r) => r.id === "unvoted-versions");
+  const v = [{ version: "0.3.0", date: "2026-07-14" }];
+  const vote = (state) => ({ state, versions: ["0.3.0"], subject: "Release Foo 0.3.0", started: "2026-07-01", ended: "2026-07-05", source: "s" });
+  assert.equal(row(v).status, "not-met");
+  assert.match(row(v).found, /apache\/foo 0\.3\.0 on GitHub, 2026-07-14/);
+  assert.equal(row(v, { released: ["Foo 0.3"] }).status, "met");
+  assert.equal(row(v, { votes: [vote("result")] }).status, "met");
+  assert.match(row(v, { votes: [vote("cancelled")] }).found, /its vote was cancelled/);
+  for (const state of ["open", "no-result", "replaced"]) assert.equal(row(v, { votes: [vote(state)] }).status, "met", state);
+  assert.equal(row([{ version: "0.3.0", date: "2026-01-10" }]).status, "unknown"); // its vote may be older than the mail read
+  assert.equal(row([]).status, "unknown");
+});
+
 test("user threads need enough of them to count", () => {
   const users = (threads, unanswered, more = {}) => healthy({ activity: { status: "ok", doc: { checked: "2026-12-20", source: "https://x/l", threads: [], pmc_seen: null,
     by_month: { "2026-11": { people: 50, automated: 0 } }, user_threads: { "2026-11": { threads, unanswered, notices: 40 } }, ...more } } });

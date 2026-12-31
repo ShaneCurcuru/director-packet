@@ -55,12 +55,13 @@ Start with `report-history`, which feeds more checks than any other source. The 
 | `python3 site-links/site_links.py` | All projects | A few minutes |
 | `python3 list-activity/list_activity.py --due` | Projects due at the next meeting | An hour or more the first time |
 | `python3 release-checks/release_checks.py --due` | Projects due at the next meeting | An hour or more the first time |
+| `python3 release-channels/release_channels.py --due` | Projects due at the next meeting. Needs a GitHub sign-in | About 20 minutes |
 | `python3 code-reviews/code_reviews.py --due` | Projects due at the next meeting. Needs a GitHub sign-in | Depends on the number of pull requests |
 
-- `--due` works with all six. It reads who is due from Whimsy's public `committee-info.json`: the
+- `--due` works with all seven. It reads who is due from Whimsy's public `committee-info.json`: the
   projects whose quarter it is, and those that are late, new or report every month. It is about the
   next meeting only, and Whimsy's file can take some days to change after a meeting.
-- The last three also take `--group`, for one quarterly cycle without the others. Group 1 reports in
+- The last four also take `--group`, for one quarterly cycle without the others. Group 1 reports in
   January, April, July and October. Group 2 starts in February, and group 3 in March.
 - Without `--due` or `--group`, a collector reads every project.
 - Four sections of a project page have a **Refresh** button, which runs the collector for that project:
@@ -111,6 +112,7 @@ The checks use limits, such as five years with the same chair. To use your own, 
 | Release votes, signatures and checksums, usual gap between releases | [Apache Trusted Releases](https://releases.apache.org/) (ATR), and the list archives for votes | `release-checks/` |
 | Links on project websites | Whimsy's daily scan, and the homepages | `site-links/` |
 | How many people review code | GitHub | `code-reviews/` |
+| Versions published outside apache.org | GitHub, PyPI, npm and crates.io | `release-channels/` |
 
 ## Limits
 
@@ -169,6 +171,7 @@ and `settings.js`, and that modules have copies of the three files in `access/`.
 | [`release-checks/`](release-checks/README.md) | Follows release votes and checks release files |
 | [`site-links/`](site-links/README.md) | Checks the website links that ASF policy asks for |
 | [`code-reviews/`](code-reviews/README.md) | Counts code reviewers on GitHub |
+| [`release-channels/`](release-channels/README.md) | Lists versions published on GitHub, PyPI, npm and crates.io |
 | `access/` | The rules above, the place of the cache, and who is due, as code |
 | [`design/`](design/DESIGN.md) | Colors, type and layout. Evidence labels have [their own design](packet/evidence/DESIGN.md) |
 | [`upstream/`](upstream/README.md) | Fixes proposed to other ASF projects |
