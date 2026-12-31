@@ -25,15 +25,22 @@ sources only.
 From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 release-checks/release_checks.py --project samza   # one project
+    python3 release-checks/release_checks.py --due             # all that are due at the next meeting
     python3 release-checks/release_checks.py --group 1         # all that report in Jan, Apr, Jul, Oct
     python3 release-checks/release_checks.py                   # every project
 
 It is slow, because Apache Trusted Releases (ATR) allows 500 requests an hour, so this sends
 one every 8.64 seconds:
 
-- The first run of a day reads ATR's list of releases, which takes about five minutes.
-- Then it reads the files of each component that has a new release or a known problem, or
-  that was last read 90 days ago. A first run for one group can take an hour or more.
+- The very first run reads ATR's whole list of releases, which takes about five minutes. After
+  that, the first run of a day reads only the newest ones. The whole list is read again when the
+  number of releases does not fit, or after 30 days (90 with `--project`). Until then, a release that
+  is not among the newest 1,000 and was archived meanwhile can still count as current.
+- Then it reads the files of each component that has a new release. Files that were complete are
+  not read again. Files that lacked something are read again after 20 days, but not with
+  `--project`, so that a Refresh button is quick. To look at those of one project now, for
+  instance before you ask its PMC about them, use `--project samza --recheck`.
+- A first run for one group can take an hour or more.
 
 ## Sources
 
@@ -71,7 +78,7 @@ published release) and `state`:
 **`files`**: `releases` and `packages` counted, `unread` releases (without a file list, or not
 readable), and one entry for each release with packages that lack a signature
 (`no_signature`), a checksum (`no_checksum`), or a checksum newer than MD5 and SHA-1
-(`old_checksum`). Maven `.pom` files are not counted as packages.
+(`old_checksum`). Its `checked` says when they were last looked at. Maven `.pom` files are not counted as packages.
 
 **`cadence`**: `usual_gap_days` (the median over five years; null with fewer than five
 releases), `longest_gap_days`, `releases`, `components` and `last`. Releases within a week of
@@ -103,7 +110,7 @@ The subjects and phrases in `tests/` are real ones, so add new forms there first
 
 ## Cache
 
-`cache/release-checks/_cache/_atr.json` is ATR's list of releases, kept for one day. The other files in
+`cache/release-checks/_cache/_atr.json` is ATR's list of releases, brought up to date once a day. The other files in
 `cache/release-checks/_cache/` keep the subject, time, list, sender's name and ids of vote mail, never the
 text or an address, and what was found for each release.
 

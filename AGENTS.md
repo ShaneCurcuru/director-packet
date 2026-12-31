@@ -73,7 +73,7 @@ These rules cover every `*.apache.org` address, however it is read.
 
 - Each folder must work, be tested and be moved on its own. Modules share data files, not code.
   Code that Directors run uses only the standard library.
-- `asf_access.py` and `cache_folder.py` are copies. Change them in `access/`, then run
+- `asf_access.py`, `cache_folder.py` and `due_projects.py` are copies. Change them in `access/`, then run
   `python3 access/copy_to_modules.py`.
 - Page tests: `node --test design/*.test.js questions/*.test.js settings/*.test.js packet/*.test.js`
 - Never delete `cache/roster-changes/`. It cannot be collected again.

@@ -57,6 +57,7 @@ from pathlib import Path
 
 from asf_access import Access, add_robots_option
 from cache_folder import add_cache_option, cache_folder
+from due_projects import add_due_option, due_projects
 
 MINUTES = "https://www.apache.org/foundation/board/minutes/"
 COMMITTEE_INFO = "https://whimsy.apache.org/public/committee-info.json"
@@ -761,7 +762,9 @@ def update_project(
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
-    ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
+    choice = ap.add_mutually_exclusive_group()
+    choice.add_argument("--project", action="append", help="only this committee id (repeatable)")
+    add_due_option(choice)
     add_cache_option(ap)
     add_robots_option(ap)
     ap.add_argument("--roster-dir", type=Path, help="read the three Whimsy files from this folder, not the network")
@@ -796,11 +799,12 @@ def main(argv=None) -> int:
         )
         print(f"{len(rows)} projects rebuilt, {failed} not complete")
         return 0
-    fetch = fetcher(
-        Access(USER_AGENT, respect_disallow=args.respect_disallow)
+    access = Access(
+        USER_AGENT, respect_disallow=args.respect_disallow
     )  # reads robots.txt first, and waits between requests
+    fetch = fetcher(access)
     projects = parse_index(fetch(MINUTES)[1])
-    wanted = args.project or sorted(projects)
+    wanted = due_projects(access.json, projects) if args.due else args.project or sorted(projects)
     unknown = [p for p in wanted if p not in projects]
     if unknown:
         print(f"not in the minutes index: {', '.join(unknown)}", file=sys.stderr)

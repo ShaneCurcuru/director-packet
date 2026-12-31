@@ -23,6 +23,7 @@ Counts how many different people review and merge each project's pull requests o
 From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 code-reviews/code_reviews.py --project kafka   # one project
+    python3 code-reviews/code_reviews.py --due             # all that are due at the next meeting
     python3 code-reviews/code_reviews.py --group 1         # all that report in Jan, Apr, Jul, Oct
     python3 code-reviews/code_reviews.py                   # every project
 

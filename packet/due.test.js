@@ -16,7 +16,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dueFor, upcomingMonths, usualMeeting } from "./due.js";
+import { dueFor, nextMeeting, upcomingMonths, usualMeeting } from "./due.js";
 
 test("third Wednesday", () => {
   // Dates taken from published minutes.
@@ -62,4 +62,35 @@ test("refreshing one project keeps the missed reports of the others", () => {
     assert.deepEqual(missed({ kafka: row("2026-12-16", "report", "2027-01-05"), samza, tika }), ["samza"]);
   }
   assert.deepEqual(missed({ kafka: row("2026-12-16", "report", "2027-01-05"), samza: row("2026-11-18", "missing", "2027-01-05") }), []);
+});
+
+test("Whimsy says who reports at the next meeting", () => {
+  // Lines as they were on 2026-12-29.
+  const quarter = ["February", "May", "August", "November"];
+  const report = {
+    samza: ["January", "April", "July", "October"],
+    dubbo: ["Next month: missing in October, November, December", "January", "April", "July", "October"],
+    age: ["Next month: missing in November, December", ...quarter],
+    fesod: ["Next month: new, monthly through February", ...quarter],
+    kafka: quarter,
+    incubator: [],
+    comdev: ["Every month"],
+    odd: ["Next month: something else"],
+  };
+  const info = { nextBoardMeetings: { Next: { iso8601: "2027-01-20T22:00:00Z" } },
+    committees: Object.fromEntries(Object.entries(report).map(([id, r]) => [id, { report: r }])) };
+  const committees = [...Object.keys(report), "unknown"].map((id) => ({ id, reporting: 2, established: "2010-01" }));
+  assert.equal(nextMeeting(info), "2027-01-20");
+  assert.deepEqual(dueFor("2027-01", committees, null, info), [
+    { id: "samza", reasons: ["quarterly"] },
+    { id: "dubbo", reasons: ["quarterly", "missed"], missed: "October, November, December" },
+    { id: "age", reasons: ["missed"], missed: "November, December" },
+    { id: "fesod", reasons: ["new"] },
+    { id: "incubator", reasons: ["monthly"] },
+    { id: "comdev", reasons: ["monthly"] },
+    { id: "odd", reasons: ["asked"] },
+  ]);
+  // Later meetings, and a broken file, are worked out as before.
+  assert.equal(dueFor("2027-02", committees, null, info).length, committees.length);
+  for (const broken of [{}, null, { nextBoardMeetings: info.nextBoardMeetings }]) assert.deepEqual(dueFor("2027-01", committees, null, broken), []);
 });

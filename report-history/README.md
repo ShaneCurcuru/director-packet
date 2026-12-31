@@ -25,6 +25,7 @@ reports of the last 36 months.
 From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 report-history/report_history.py --project samza   # one project
+    python3 report-history/report_history.py --due             # all that are due at the next meeting
     python3 report-history/report_history.py                   # every project, about 20 minutes
 
 Run it once a month, after the Board publishes minutes. Later runs take about as long: an
