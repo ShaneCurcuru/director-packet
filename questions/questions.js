@@ -224,11 +224,12 @@ export const RULES = [
     expects: "A dormant project names three available PMC members",
     asks: ["Which three PMC members are ready to step in if needed?"],
     about: "A quiet project is fine, as long as enough PMC members remain to act on a security report or to vote.",
-    how: () => "Runs only if the newest report declares the project dormant. Looks for \"three\" or \"3\" near \"PMC\" in the same sentence of that report. Other wording is missed, so read the report before you ask.",
+    how: () => "Runs only if the newest report declares the project dormant. Looks for \"three\" or \"3\" near \"PMC\" in the same sentence of that report, leaving out the membership data that the template fills in. Other wording is missed, so read the report before you ask.",
     check(e) {
       const [now] = filed(e);
       if (now?.state?.key !== "dormant") return null;
-      if (/\b(three|3)\b[^.]{0,60}\bPMC\b|\bPMC\b[^.]{0,60}\b(three|3)\b/i.test(now.text)) {
+      const written = now.text.replace(/^#+ *Membership Data.*\n(?:(?!#).*\n?)*/gim, "");
+      if (/\b(three|3)\b[^.]{0,60}\bPMC\b|\bPMC\b[^.]{0,60}\b(three|3)\b/i.test(written)) {
         return { met: `The ${now.date} report mentions three PMC members.`, sources: [now.source] };
       }
       return {
