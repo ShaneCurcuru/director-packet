@@ -80,9 +80,12 @@ Node.js, and `packet/serve.py` running:
 | `notes` | How to read the rest. An agent should follow these |
 | `sources` | For each source: `status` (`ok`, `degraded` or `missing`), `asOf` and `detail` |
 | `limitsChanged`, `problems` | Limits that a Director set, and settings that could not be used |
+| `reports` | The four newest published reports, newest first: `date`, `source` and the full `text`. Null if none were collected. It never holds a report for a coming meeting |
 | `questions` | Each question, with `because`, `sources`, `status`, `asOf` and `partial` |
 | `evidence` | One row for each check, also those that raised nothing. For the labels, see [questions/](../questions/README.md) |
 | `mysteries` | Data that cannot be right, such as a date that does not exist, and sources that failed or are incomplete. Not findings about the project |
+
+The [board-review](../.claude/skills/board-review/SKILL.md) skill tells an AI agent how to judge this output.
 
 ## The look
 

@@ -50,6 +50,15 @@ test("mysteries are listed, and none is an empty list", () => {
   assert.deepEqual(down.mysteries, [{ what: "Mailing list metrics: could not be read", why: "HTTP 502" }]);
 });
 
+test("the four newest reports come in full, newest first", () => {
+  const meeting = (date, kind = "report") => ({ date, kind, actions: [], text: `Text of ${date}`, source: `https://x/${date}`, themes: [] });
+  const doc = { decisions: [], meetings: [meeting("2026-12-16", "missing"), meeting("2026-09-16"), meeting("2026-06-17"), meeting("2026-03-18"), meeting("2025-12-17"), meeting("2025-09-17")] };
+  const got = build(kim, { today: "2026-12-24", reports: { status: "ok", doc } }, settings).reports;
+  assert.deepEqual(got.map((r) => r.date), ["2026-09-16", "2026-06-17", "2026-03-18", "2025-12-17"]);
+  assert.deepEqual(got[0], { date: "2026-09-16", source: "https://x/2026-09-16", text: "Text of 2026-09-16" });
+  assert.equal(build(kim, { today: "2026-12-24", reports: { status: "missing", detail: "x" } }, settings).reports, null);
+});
+
 test("files are asked for at the server, and nothing else is", async () => {
   const asked = [];
   const get = fromServer("http://localhost:9000/", (url) => asked.push(url.href));
