@@ -50,6 +50,7 @@ const DETAILS = {
   "dormant-oversight": [{ file: HISTORY, name: "declared_state" }],
   "repeated-text": [{ file: HISTORY, name: "similarity" }],
   "board-issue": [{ file: HISTORY, name: "board_issue" }, { file: "report-history/RULES.md" }],
+  "repeated-promise": [{ file: HISTORY, name: "promised_releases" }],
   "recurring-issue": [{ file: HISTORY, name: "recurring" }, { file: "report-history/phrases.toml" }, { file: "report-history/RULES.md" }],
   "no-new-committer": [{ file: HISTORY, name: "_last_addition" }],
   "chair-changed": [{ file: ROSTERS, name: "chair_history" }, { file: ROSTERS, name: "compare_chair" }],

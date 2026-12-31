@@ -51,8 +51,10 @@ from pathlib import Path
 
 from asf_access import Access, add_robots_option
 from cache_folder import add_cache_option, cache_folder
+from due_projects import add_due_option, due_projects
 
 BASE = "https://www.apache.org/foundation/board/minutes/"
+CALENDAR = "https://www.apache.org/foundation/board/calendar.html"
 SCHEMA = 1  # format of the files other modules read
 PARSER = 2  # bump when parsing changes: cached meetings are rebuilt
 KEEP_MONTHS = 36  # meetings older than this are left out of the output
@@ -102,6 +104,14 @@ def parse_index(page: str) -> dict[str, dict]:
         if name not in NOT_PROJECTS:
             out[project_id(name)] = {"name": name, "href": href}
     return out
+
+
+def parse_calendar(page: str) -> list[str]:
+    """The dates of all meetings with published minutes."""
+    found = set(re.findall(r'href="[^"]*/board_minutes_(\d{4})_(\d\d)_(\d\d)\.', page))
+    if not found:
+        raise ValueError("the Board calendar no longer links to minutes")
+    return sorted("-".join(d) for d in found)
 
 
 FOLLOW_UP = re.compile(
@@ -202,7 +212,7 @@ def declared_state(text: str) -> dict | None:
     words = " ".join(found.split())
     # Some reports run straight on into the next heading.
     words = re.split(r"\bissues? for the board\b", words, flags=re.I)[0].strip("[]. ")
-    if not words:
+    if not words or re.fullmatch(r"none|n/?a|insert your own data here", words, re.I):  # the template, not filled in
         return None
     for key, pattern in STATE_WORDS:
         if re.search(pattern, words[:60], re.I):
@@ -224,19 +234,44 @@ def _last_addition(text: str, kind: str, meeting: str) -> dict | None:
     """Reads the Reporter tool's standard sentences about additions. A wrong date is not used: see odd_dates()."""
     flat = " ".join(text.split())
     label = "PMC members?" if kind == "pmc" else "committers?"
-    none_new = re.search(rf"No new {label}\. Last addition was (.+?) on (\d{{4}}-\d\d-\d\d)", flat, re.I)
+    # The name is optional, and must not run on to a date further down the report.
+    name = r"((?:(?! #+ |\. [-*\u2022] |\d{4}-\d\d).)+?)"
+    none_new = re.search(rf"No new {label}\. (?:The )?Last addition was (?:made |{name} )?on {_DATE}", flat, re.I)
     if none_new:
-        right = _is_date(none_new[2]) and none_new[2] <= meeting
-        return {"name": none_new[1], "date": none_new[2]} if right else None
-    role = r"to the PMC(?: and as (?:a )?committer)?" if kind == "pmc" else r"(?:to the PMC and )?as (?:a )?committer"
+        day = _iso(none_new[2])
+        return {"name": none_new[1] or "Name not given", "date": day} if day and day <= meeting else None
+    both = r"as (?:a )?(?:committer and (?:a )?PMC member|PMC member and (?:a )?committer)"
+    if kind == "pmc":
+        role = rf"(?:to the PMC(?: and as (?:a )?committer)?|{both}|as (?:a )?PMC(?: member)?)"
+    else:
+        role = rf"(?:{both}|(?:to the PMC and )?as (?:a )?committer)"
     # A name can hold a hyphen, but not the " - " or " * " that starts the next item.
     item = r"(?:^| )[-*\u2022] ((?:(?! [-*\u2022] ).){2,80}?)"
-    added = [a for a in re.findall(rf"{item} was added {role} on (\d{{4}}-\d\d-\d\d)", flat)]
-    added = [a for a in added if _is_date(a[1]) and a[1] <= meeting]
-    if added:
-        name, day = max(added, key=lambda a: a[1])
-        return {"name": name, "date": day}
-    return None
+    found = re.findall(rf"{item} was added {role} on {_DATE}", flat, re.I)
+    # The same without a list: the name opens a line that does not go on from the one before.
+    found += re.findall(
+        rf"(?:\A|(?<=[.:\d]\n)|(?<=\n\n))([^\W\d_][^\n:,()]{{1,50}}?) was added {role} on {_DATE}", text, re.I
+    )
+    # "Last PMC addition was NAME on DATE", "The latest committer was added on DATE". Not "committers or PPMC members".
+    who = r"PMC(?: members?)?" if kind == "pmc" else r"committers?(?: members?)?"
+    found += re.findall(
+        rf"\b(?:last|latest|newest|most recent)(?: new)? {who}(?: additions?)?(?: added)?(?: was| were| is)?:?"
+        rf"(?: (?!or )((?:(?! [-*\u2022] )[^\d#:?()]){{2,60}}?))??,?(?: \(?(?:added|elected))?(?: on)? \(?{_DATE}",
+        flat,
+        re.I,
+    )
+    added = []
+    for words, day in found:
+        words = re.sub(r"^(?:in|during) the (?:past|last) \w+, ", "", words, flags=re.I)
+        words = re.sub(r",? (?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day$", "", words).strip("-*\u2022 ,")
+        day = _iso(day)
+        if (
+            day
+            and day <= meeting
+            and not re.match(r"(?:the|removal|resignation|chair|meeting|vote|was|were)\b", words, re.I)
+        ):
+            added.append({"name": words or "Name not given", "date": day})
+    return max(added, key=lambda a: a["date"], default=None)
 
 
 def comparable_text(text: str) -> str:
@@ -336,11 +371,15 @@ def find_themes(pid: str, text: str) -> list[dict]:
     return out
 
 
-BOARD_HEADING = re.compile(
-    r"^[ \t#*=]*issues?[ \t]+(?:for|requiring|needing)[ \t]+(?:the[ \t]+)?board(?:['\u2019]s)?(?:[ \t]+attention)?"
-    r"[ \t*]*(?::|$)[ \t]*(.*)$",
-    re.I | re.M,
+_FOR_BOARD = (
+    r"issues?[ \t]+(?:for|requiring|needing)[ \t]+(?:the[ \t]+)?board(?:['\u2019]s)?(?:[ \t]+attention)?[ \t*]*"
 )
+# In this order: a heading of its own, one that runs on from the project status, then a plain "Issues".
+BOARD_HEADINGS = [
+    re.compile(rf"^[ \t#*=\u2022-]*{_FOR_BOARD}(?::|$)[ \t]*(.*)$", re.I | re.M),
+    re.compile(rf"(?<!\bno )(?<!\bany )\b{_FOR_BOARD}:[ \t]*(.*)$", re.I | re.M),
+    re.compile(r"^(?:##?[ \t]*(?:board-level )?issues[ \t]*(?::|$)|(?:board-level )?issues:)[ \t]*(.*)$", re.I | re.M),
+]
 
 
 def board_issue(text: str) -> dict | None:
@@ -349,7 +388,7 @@ def board_issue(text: str) -> dict | None:
     None if there is no such heading. Otherwise {raised, words}: ``raised`` is
     False when the words say there is nothing, as listed in phrases.toml.
     """
-    m = BOARD_HEADING.search(text)
+    m = next(filter(None, (h.search(text) for h in BOARD_HEADINGS)), None)
     if not m:
         return None
     lines = [m[1]]
@@ -360,7 +399,7 @@ def board_issue(text: str) -> dict | None:
             re.match(r"\s*#+ ?\S", line)
             or (line.strip() and re.fullmatch(r"\s*[=~-]{3,}\s*", under))
             or re.fullmatch(r"\s*[A-Z][A-Za-z /&]{2,40}:\s*", line)
-            or re.match(r"\s*(?:membership data|project (?:activity|status)|community health)\s*:", line, re.I)
+            or re.match(r"[\s-]*(?:membership data|project (?:activity|status)|community health)\s*(?::|$)", line, re.I)
         ):
             break
         if not re.fullmatch(r"\s*[=~-]{3,}\s*", line):
@@ -396,7 +435,9 @@ def _iso(words: str) -> str | None:
 LONGEST_WORD = 200  # longer ones are addresses and the like, and slow to search
 # These are written so that a long word cannot be split in many ways, which takes very long.
 _STATED = [
-    re.compile(rf"(?<!\S)((?:\S+ ){{0,4}}[^\s\d]*\d\S*) (?:was|were|got) released (?:on )?{_DATE}", re.I),
+    re.compile(
+        rf"(?<!\S)((?:\S+ ){{0,4}}[^\s\d]*\d\S*)(?: \([^()]{{1,40}}\))? (?:was|were|got) released (?:on )?{_DATE}", re.I
+    ),
     re.compile(rf"\breleased ((?:\S+ ){{0,4}}[^\s\d]*\d\S*) on {_DATE}", re.I),
     re.compile(
         r"((?:[A-Za-z][\w/-]* ){0,4}\S*\d\.\d\S*?)"
@@ -423,7 +464,10 @@ def stated_release(text: str, meeting: str) -> dict | None:
             iso = _iso(day)
             name = re.sub(r"^.*(?:releases?:|\s[-*\u2022]|^[-*\u2022])\s*", "", name, flags=re.I).strip("-*\u2022 ,;:")
             name = re.sub(
-                r"^.*\b(?:was|is|releases?|latest|last|recently|afterwards|version)\b:? +(?=\S)", "", name, flags=re.I
+                r"^.*\b(?:was|is|releases?|latest|last|recently|afterwards|version)\b[:,]? +(?=\S)",
+                "",
+                name,
+                flags=re.I,
             )
             if iso and iso <= meeting and re.search(r"\d", name):
                 found.append({"name": re.sub(r"^[^\w\"']+", "", name), "date": iso})
@@ -495,7 +539,7 @@ def new_sentences(newer: str, older: str) -> list[str]:
         w = words(s)
         if (
             len(w) >= 3
-            and not BOARD_HEADING.search(s)
+            and not BOARD_HEADINGS[0].search(s)
             and not any(2 * len(w & b) / (len(w) + len(b)) >= SAME_SENTENCE for b in before)
         ):
             out.append(s.lstrip("-*\u2022+ "))
@@ -547,6 +591,51 @@ def recurring(pid: str, reports: list[dict]) -> list[dict]:
         }
         for i, r in seen.items()
         if len(r) >= 2
+    ]
+
+
+PLAN = re.compile(
+    r"\b(?:plan(?:s|ned|ning)?|hop(?:es?|ing)|expect(?:s|ed|ing)?|aim(?:s|ing)?|intend(?:s|ing)?|will|going to|should"
+    r"|work(?:ing)? (?:is|has|on|towards?|continues)|continues to work|prepar(?:e|ing|ation)|soon|upcoming"
+    r"|next (?:release|quarter|month)|in progress|under ?way)\b",
+    re.I,
+)
+ALREADY_OUT = re.compile(
+    r"\b(?:was|were|been|has|have|we|is) (?:now |just |successfully )?released\b"
+    r"|\bshipped\b|\bis (?:now )?out\b|\breleased (?:on|in)\b|\bafter (?:the )?release\b",
+    re.I,
+)
+_V = r"v?(\d+(?:\.\d+)+(?:[-.]?(?:alpha|beta|rc|m)[-.]?\d*)?)(?![\w.]*\d)"
+# Next to "release" or "version", so that "the next release will need Java 17.0" does not plan a 17.0.
+PLANNED_VERSION = re.compile(
+    rf"\b(?:releas(?:e|es|ing)|version|ship(?:ping)?)\b\W+(?:[\w-]+\W+){{0,3}}?{_V}|(?<![\w.]){_V}\W+(?:\w+\W+)?(?:release|version)\b",
+    re.I,
+)
+NOT_OURS = re.compile(
+    r"\b(?:java|jdk|jre|scala|spring|python|node|go|rust|kotlin|gradle|maven|to|than|on top of)\W+v?$"
+    r"|\b(?:requires?|supports?|drops?|dropping)\W+(?:\w+\W+)?v?$",
+    re.I,
+)
+PROMISE_REPORTS = 6  # how many of the newest reports to compare
+
+
+def promised_releases(reports: list[dict]) -> list[dict]:
+    """Versions that the newest report still plans to release, and that earlier ones planned too.
+    ``reports`` is newest first. Whether a version came out since is for the release catalog to say."""
+    seen = {}
+    for m in reports[:PROMISE_REPORTS]:
+        for s in sentences(m["text"]):
+            if PLAN.search(s) and re.search(r"\breleas|\bversion\b|\bship", s, re.I) and not ALREADY_OUT.search(s):
+                for x in PLANNED_VERSION.finditer(s):
+                    v = x[1] or x[2]
+                    if NOT_OURS.search(s[: x.start(1 if x[1] else 2)]):
+                        continue
+                    quote = {"date": m["date"], "quote": s.lstrip("-*\u2022+ ")[:400], "source": m["source"]}
+                    seen.setdefault(v.lower(), {}).setdefault(m["date"], quote)
+    return [
+        {"version": v, "of": len(reports[:PROMISE_REPORTS]), "reports": list(days.values())}
+        for v, days in seen.items()
+        if len(days) >= 2 and reports[0]["date"] in days
     ]
 
 
@@ -666,6 +755,7 @@ def build_output(
         "source": page_url,
         "meetings": out,
         "recurring": recurring(pid, filed),
+        "promised": promised_releases(filed),
         "changes": None
         if fresh is None
         else {
@@ -757,20 +847,21 @@ def update_project(pid: str, entry: dict, data_dir: Path, fetch, today: date) ->
 
 
 def read_minutes(data_dir: Path, fetch, today: date) -> tuple[dict | None, bool]:
-    """({date: {source, items}} of the past year, whether all of them could be read). The projects' own pages say
-    when the Board met. Published minutes are read once."""
+    """({date: {source, items}} of the past year, whether all of them could be read). The Board's calendar says when
+    it met: a project's own page has only the months of its reports. Published minutes are read once."""
     path = data_dir / "_cache" / "_minutes.json"
     kept = read_json(path) or {}
     since = _back(today, MINUTES_MONTHS)
-    met = {}
-    for file in (data_dir / "_cache").glob("[!_]*.json"):
-        for day, m in (read_json(file) or {}).get("meetings", {}).items():
-            if day >= since and m.get("source"):
-                met[day] = m["source"].partition("#")[0]
-    minutes, complete = {d: m for d, m in kept.items() if d >= since}, True
-    for day, url in sorted(met.items()):
-        if day in minutes:
+    minutes, complete, met = {d: m for d, m in kept.items() if d >= since}, True, []
+    try:
+        met = parse_calendar(fetch(CALENDAR)[1])
+    except (OSError, ValueError) as e:
+        print(f"  Board calendar: {e}", file=sys.stderr)
+        complete = False
+    for day in met:
+        if day < since or day in minutes:
             continue
+        url = f"{BASE}{day[:4]}/board_minutes_{day.replace('-', '_')}.html"
         try:
             minutes[day] = {"source": url, "items": parse_follow_ups(fetch(url)[1])}
         except (OSError, ValueError) as e:
@@ -781,7 +872,7 @@ def read_minutes(data_dir: Path, fetch, today: date) -> tuple[dict | None, bool]
 
 
 def add_follow_ups(data_dir: Path, minutes: dict | None, today: date) -> None:
-    """Put the follow-ups in the files of all projects. The minutes to read are known only after their pages."""
+    """Put the follow-ups in the files of all projects, also those that were not collected now."""
     for file in data_dir.glob("[!_]*.json"):
         if (doc := read_json(file)) and doc.get("project"):
             since = _back(today, MINUTES_MONTHS)
@@ -813,7 +904,9 @@ def rebuild(data_dir: Path, today: date) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
-    ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
+    choice = ap.add_mutually_exclusive_group()
+    choice.add_argument("--project", action="append", help="only this committee id (repeatable)")
+    add_due_option(choice)
     add_cache_option(ap)
     add_robots_option(ap)
     ap.add_argument(
@@ -823,13 +916,14 @@ def main(argv=None) -> int:
     data_dir = cache_folder("report-history", args.cache_dir)
     if args.rebuild:
         return rebuild(data_dir, datetime.now(UTC).date())
-    fetch = fetcher(
-        Access(USER_AGENT, respect_disallow=args.respect_disallow)
+    access = Access(
+        USER_AGENT, respect_disallow=args.respect_disallow
     )  # reads robots.txt first, and waits between requests
+    fetch = fetcher(access)
     today = datetime.now(UTC).date()
 
     projects = parse_index(fetch(BASE)[1])
-    wanted = args.project or sorted(projects)
+    wanted = due_projects(access.json, projects) if args.due else args.project or sorted(projects)
     unknown = [p for p in wanted if p not in projects]
     if unknown:
         print(f"not in the minutes index: {', '.join(unknown)}", file=sys.stderr)

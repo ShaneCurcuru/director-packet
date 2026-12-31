@@ -42,8 +42,39 @@ function newestMeeting({ projects }, id) {
     .map((row) => row.last_meeting.date).sort().at(-1);
 }
 
+/** The day of the next meeting, in Whimsy's committee-info.json, or null. */
+export const nextMeeting = (info) => info?.nextBoardMeetings?.Next?.iso8601?.slice(0, 10) ?? null;
+
 /**
- * Projects expected at a meeting, each with its reasons:
+ * Why a committee reports at the next meeting, from its "report" lines in committee-info.json: months,
+ * "Every month", or a line for that meeting only, such as "Next month: missing in November, December".
+ * access/due_projects.py reads the same lines for the collectors.
+ */
+function reasonsNext(report, month) {
+  const lines = report.filter((r) => r.startsWith("Next month"));
+  const late = lines.map((r) => r.match(/missing in (.+)/)?.[1]).find(Boolean);
+  const fresh = lines.some((r) => /^Next month: new\b/.test(r));
+  const reasons = [];
+  if (!report.length || report.includes("Every month")) reasons.push("monthly");
+  if (report.includes(month)) reasons.push("quarterly");
+  if (fresh) reasons.push("new");
+  if (late) reasons.push("missed");
+  if (lines.length && !fresh && !late) reasons.push("asked");
+  return { reasons, ...(late ? { missed: late } : {}) };
+}
+
+/** The projects that Whimsy expects at the next meeting. */
+function dueNext(committees, info) {
+  const month = new Date(`${nextMeeting(info)}T00:00:00Z`).toLocaleDateString("en", { month: "long", timeZone: "UTC" });
+  return committees.filter((c) => Array.isArray(info.committees[c.id]?.report))
+    .map((c) => ({ id: c.id, ...reasonsNext(info.committees[c.id].report, month) }))
+    .filter((d) => d.reasons.length);
+}
+
+/**
+ * Projects expected at a meeting, each with its reasons. For the next meeting they come from Whimsy, if
+ * `info` (committee-info.json) is there, with the months that were `missed`. For a later one, or without it,
+ * they are worked out:
  *   quarterly  the committee's reporting cycle (1 = Jan, Apr, Jul, Oct ...)
  *   monthly    no cycle in the data, such as the Incubator
  *   new        established in the past three months, so reports monthly
@@ -51,7 +82,8 @@ function newestMeeting({ projects }, id) {
  * "missed" is a lead, not a fact: minutes are published a month late, so a
  * later report may already be in.
  */
-export function dueFor(month, committees, reportIndex) {
+export function dueFor(month, committees, reportIndex, info = null) {
+  if (info?.committees && nextMeeting(info)?.startsWith(month)) return dueNext(committees, info);
   const out = [];
   for (const c of committees) {
     const reasons = [];

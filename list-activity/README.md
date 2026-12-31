@@ -25,6 +25,7 @@ private lists.
 From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 list-activity/list_activity.py --project samza   # one project
+    python3 list-activity/list_activity.py --due             # all that are due at the next meeting
     python3 list-activity/list_activity.py --group 1         # all that report in Jan, Apr, Jul, Oct
     python3 list-activity/list_activity.py                   # every project
 
@@ -71,6 +72,10 @@ subject, time and id, never the text or a full address.
 ## Limits
 
 - Mail sent to many projects at once, such as event news, counts as mail by a person.
+- The archive sends at most 15,000 mails for one request, and its count of them (`hits`) stops there too.
+  So if a list had more in one month, the rest would be missing without a warning. That is
+  unlikely: in the data of one reporting group, the largest month had 3,871 mails. It matters if a request
+  ever covers more than a month. Not reported to PonyMail yet.
 - Slack, GitHub Discussions and private lists are not counted.
 
 Tests: `python3 -m unittest discover list-activity/tests`

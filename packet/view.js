@@ -83,4 +83,5 @@ export const REASONS = {
   monthly: "Reports every month",
   new: "New project, reports monthly at first",
   missed: "No report at the latest published meeting",
+  asked: "Asked to report at this meeting",
 };

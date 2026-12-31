@@ -25,6 +25,7 @@ From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 site-links/site_links.py                   # every project, a few minutes
     python3 site-links/site_links.py --project samza   # one project
+    python3 site-links/site_links.py --due             # all that are due at the next meeting
     python3 site-links/site_links.py --browser "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 Use `--browser` with the path of Chrome or Chromium when you can. A few homepages are built

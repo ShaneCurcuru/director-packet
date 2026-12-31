@@ -115,22 +115,27 @@ class FollowUps(unittest.TestCase):
         asked = []
 
         def fetch(url):
+            if url == R.CALENDAR:
+                return 200, calendar, None
             asked.append(url)
             if "2026_10" in url:
                 raise OSError("busy")
             return 200, self.MINUTES, None
 
+        # No project was collected for these months, and the oldest meeting is more than a year ago.
+        days = ("2026_10_21", "2026_09_16", "2024_01_17")
+        calendar = "".join(f'<a href="../records/minutes/{d[:4]}/board_minutes_{d}.txt">x</a>' for d in days)
         with tempfile.TemporaryDirectory() as folder:
             data = Path(folder)
-            met = {
-                d: {"source": f"https://x/board_minutes_{d.replace('-', '_')}.html#a"}
-                for d in ("2026-09-16", "2026-10-21")
-            }
-            R.write_json(data / "_cache" / "foo.json", {"meetings": met})
             for _ in range(2):
                 minutes, complete = R.read_minutes(data, fetch, date(2026, 12, 30))
                 self.assertEqual((list(minutes or {}), complete), (["2026-09-16"], False))
-            self.assertEqual([u[-15:-5] for u in asked], ["2026_09_16", "2026_10_21", "2026_10_21"])
+                self.assertEqual((minutes or {})["2026-09-16"]["source"], f"{R.BASE}2026/board_minutes_2026_09_16.html")
+            september, october = (f"{R.BASE}2026/board_minutes_2026_{d}.html" for d in ("09_16", "10_21"))
+            self.assertEqual(asked, [september, october, october])
+            calendar = "a new layout"
+            minutes, complete = R.read_minutes(data, fetch, date(2026, 12, 30))
+            self.assertEqual((list(minutes or {}), complete), (["2026-09-16"], False))
 
 
 class Parsing(unittest.TestCase):
@@ -144,6 +149,64 @@ class Parsing(unittest.TestCase):
         self.assertEqual(filed["last_pmc_addition"], {"name": "Ann B.", "date": "2020-02-13"})
         self.assertEqual(filed["last_committer_addition"]["date"], "2024-04-21")
         self.assertTrue(filed["source"].endswith("2026/m.html#section-7"))
+
+    def test_last_addition_stays_in_its_sentence(self):
+        later = "\n\n## Project Activity:\nRecent releases:\n- 2.31 was released on 2026-07-30.\n"
+        for words, want in [
+            ("on 2019-08-17.", {"name": "Name not given", "date": "2019-08-17"}),
+            ("made on 2019-08-17.", {"name": "Name not given", "date": "2019-08-17"}),
+            ("Kim Lee in Feb 2023.", None),
+            ("Kim Lee in Feb 2023.\n- No new PMC members. Last addition was Bo Ek on 2024-04-21.", None),
+            ("Bo van Ek - Lee on 2024-04-21.", {"name": "Bo van Ek - Lee", "date": "2024-04-21"}),
+            ("Ann B. Cole-Diaz\n  on 2024-04-21.", {"name": "Ann B. Cole-Diaz", "date": "2024-04-21"}),
+        ]:
+            text = f"- No new committers. Last addition was {words}{later}"
+            self.assertEqual(R._last_addition(text, "committer", "2026-11-18"), want, words)
+
+    def test_additions_in_other_words(self):
+        for kind, text, want in [
+            ("pmc", "- No new PMC members. The last addition was Kim Lee on 2024-12-31.", ("Kim Lee", "2024-12-31")),
+            ("pmc", "Kim Lee was added as a PMC member on 11th December 2025.", ("Kim Lee", "2025-12-11")),
+            (
+                "committer",
+                "Kim Lee was added to the PMC on 2025-12-02\nBo B. Ek was added as committer on 2025-12-01",
+                ("Bo B. Ek", "2025-12-01"),
+            ),
+            ("pmc", "- Kim Lee was added as committer and PMC member on 2024-08-07", ("Kim Lee", "2024-08-07")),
+            ("committer", "- Kim Lee was added as committer and PMC member on 2024-08-07", ("Kim Lee", "2024-08-07")),
+            ("pmc", "- In the past quarter, Kim Lee was added to the PMC on 2026-06-26", ("Kim Lee", "2026-06-26")),
+            ("pmc", "- the initial PMC at founding was added to the PMC on 2026-08-19", None),
+            ("pmc", "- Last PMC members added 2026-09-22 (Kim Lee, Bo Ek)", ("Name not given", "2026-09-22")),
+            ("pmc", "The most recent new PMC member is Kim Lee, added 22nd January 2024.", ("Kim Lee", "2024-01-22")),
+            ("committer", "- The latest committer was added on Feb 9, 2026", ("Name not given", "2026-02-09")),
+            (
+                "pmc",
+                "- Last PMC addition Kim Lee on July 23rd, 2025\n- Last PMC removal Bo Ek on January 26, 2026",
+                ("Kim Lee", "2025-07-23"),
+            ),
+            ("pmc", "- Last PMC removal Bo Ek on January 26, 2026", None),
+            ("pmc", "- The last PMC meeting was on 2026-01-26", None),
+            ("committer", "### When were the last committers or PPMC members elected?\n2026-03-31", None),
+            ("pmc", "- The last PMC addition. - Kim Lee joined as a committer on 2026-07-12", None),
+            ("committer", "- Newest committer Kim Lee (added 2024-05-15)", ("Kim Lee", "2024-05-15")),
+            ("committer", "Last committers: Kim Lee elected on 2025-06-08", ("Kim Lee", "2025-06-08")),
+            ("committer", "- Last committer added was Kim Lee Thursday, November 7, 2024", ("Kim Lee", "2024-11-07")),
+            ("committer", "One of three people, Kim\nLee was added as committer on 2026-07-20", None),
+            ("pmc", "- Newest PMC member Kim Lee added 2027-04-08", None),
+        ]:
+            got = R._last_addition(text, kind, "2026-11-18")
+            self.assertEqual(got, want and {"name": want[0], "date": want[1]}, text)
+
+    def test_a_template_left_as_it_was_gives_no_state(self):
+        for words in ("None", "[Insert your own data here]", "N/A"):
+            self.assertIsNone(R.declared_state(f"Current project status: {words}\nIssues for the board: none"), words)
+        self.assertEqual(R.declared_state("Current project status: None of us left, dormant")["key"], "dormant")
+
+    def test_a_release_with_a_note_in_brackets(self):
+        got = R.stated_release(
+            "- 2.0.1 (JakartaEE) was released on 2025-08-11.\n- 1.9.6 was released on 2022-04-12.", "2026-08-19"
+        )
+        self.assertEqual(got, {"name": "2.0.1", "date": "2025-08-11"})
 
     def test_state_words(self):
         for words, key, level in [
@@ -288,6 +351,7 @@ class Rules(unittest.TestCase):
             "Issues for the board:\n\nThere are no issues requiring board attention.",
             "## Issues for the board\nN/A",
             "Issues for the board: Not at this time",
+            "Issues for the board: No critical Board-level issues at this time.",
             "Issues for the board: None. We graduated in August.",
             "Issues for the board:",
         ):
@@ -296,6 +360,31 @@ class Rules(unittest.TestCase):
         self.assertEqual(got, {"raised": True, "words": "Our chair stepped down. We need advice."})
         self.assertTrue(words("Issues for the board: none, but why were we asked?")["raised"])
         self.assertIsNone(R.board_issue("Issues and pull requests are answered quickly."))
+
+    def test_board_issue_in_other_layouts(self):
+        for text, want in [
+            (
+                "Current project status: Active Issues for the board: We need\na new chair.\n\n## Membership Data:\nx",
+                "We need a new chair.",
+            ),
+            ("## Issues:\nFeedback is hard to get.\n\n## Membership Data:\nx", "Feedback is hard to get."),
+            ("# Issues\nFeedback is hard to get.\n\n# Releases\nx", "Feedback is hard to get."),
+            ("- Issues for the Board\nWe need help.\n- Community health\nGood.", "We need help."),
+            ("## Issues:\nMany bugs.\n\n## Issues for the Board:\nWe need help.", "We need help."),
+        ]:
+            self.assertEqual(R.board_issue(text), {"raised": True, "words": want}, text)
+        for text in (
+            "Current project status: Ongoing Issues for the board: None",
+            "## Issues:\nNone\n",
+            "Issues: none",
+        ):
+            self.assertFalse(R.board_issue(text)["raised"], text)
+        for text in (
+            "There are no issues for the board: all is well.",
+            "### Issues\n12 opened, 9 closed",
+            "Open issues: 12",
+        ):
+            self.assertIsNone(R.board_issue(text), text)
 
     def test_no_help_needed_is_not_an_issue(self):
         for words, raised in [
@@ -319,6 +408,42 @@ class Rules(unittest.TestCase):
     def test_board_issue_stops_at_an_underlined_heading(self):
         got = R.board_issue("Issues For The Board\n====\nA trademark question.\n\nActivity\n====\nMuch.")
         self.assertEqual(got["words"], "A trademark question.")
+
+    def test_releases_planned_again(self):
+        def m(day, *lines):
+            return {"date": day, "source": day, "text": "## Activity:\n" + "\n\n".join(lines)}
+
+        got = R.promised_releases(
+            [
+                m(
+                    "3",
+                    "Work is going for the next release 0.19.0.",
+                    "We plan to release 2.0 soon.",
+                    "1.5 was released on 2026-05-01.",
+                ),
+                m("2", "Foo 0.19.0 was released in May, and we will fix bugs."),
+                m(
+                    "1",
+                    "We hope to release 0.19.0 next month.",
+                    "Version 1.5 should be out soon.",
+                    "We plan to release 3.1.",
+                ),
+            ]
+        )
+        self.assertEqual([(p["version"], [r["date"] for r in p["reports"]]) for p in got], [("0.19.0", ["3", "1"])])
+        self.assertEqual(R.promised_releases([]), [])
+        for line in (
+            "The next release will require Java 17.0 and drop Spring 5.3.",
+            "We plan to support Scala 2.13 in the next release.",
+            "3.2.1 shipped in May and the team continues to work on the next release.",
+        ):
+            self.assertEqual(R.promised_releases([m("2", line), m("1", line)]), [], line)
+        for line in (
+            "We are preparing 1.8.0 release.",
+            "Work towards the next release, 1.8.0.",
+            "A possible Foo 1.8.0 release is planned.",
+        ):
+            self.assertEqual([p["version"] for p in R.promised_releases([m("2", line), m("1", line)])], ["1.8.0"], line)
 
     def test_recurring_needs_two_of_the_newest_four(self):
         def m(day, *ids):

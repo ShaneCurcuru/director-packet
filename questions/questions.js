@@ -41,6 +41,7 @@ export const LIMITS = {
   yearsSameChair: { value: 5, min: 1, max: 20, means: "Years with the same chair before the question comes up" },
   missedReports: { value: 2, min: 1, max: 12, means: "Missed reports in the past 12 months" },
   lateReports: { value: 3, min: 1, max: 24, means: "Late reports in the past 24 months" },
+  promisedReports: { value: 3, min: 2, max: 6, means: "How many of the six newest reports plan the same release" },
   recurringReports: { value: 2, min: 2, max: 4, means: "How many of the four newest reports name the same concern" },
   repeatedText: { value: 0.9, min: 0.5, max: 1, part: true, means: "How alike two reports in a row are: 0.9 is 90%" },
   actionMonths: { value: 12, min: 1, max: 36, means: "Months that a Board follow-up stays on the page" },
@@ -59,7 +60,8 @@ export const LIMITS = {
   unansweredShare: { value: 0.5, min: 0.05, max: 1, part: true, means: "Share of user list threads without a reply: 0.5 is half" },
   unansweredThreads: { value: 10, min: 2, max: 1000, means: "User list threads in three months needed to judge replies" },
   concentrationCommits: { value: 20, min: 2, max: 10000, means: "Commits in 12 months needed to judge how many people make them" },
-  reviewedPulls: { value: 10, min: 2, max: 10000, means: "Merged pull requests needed to judge how many people review" },
+  reviewedPulls: { value: 10, min: 2, max: 10000, means: "Merged pull requests needed to judge how many people review or merge" },
+  unreviewedShare: { value: 0.5, min: 0.05, max: 1, part: true, means: "Share of pull requests merged by their own author without a review: 0.5 is half" },
 };
 
 /** Set by ASF policy, so not a matter of taste. */
@@ -73,6 +75,9 @@ export const THRESHOLDS = {
   ...Object.fromEntries(Object.entries(LIMITS).map(([name, l]) => [name, l.value])),
   ...POLICY,
 };
+
+/** Reports are written up to this many days before the meeting. */
+const REPORT_WRITTEN_DAYS = 14;
 
 /** Lists that mostly carry automated mail or one-way news. */
 const AUTOMATED_LISTS = /commit|issue|notif|review|build|jira|cvs|svn|github|gitbox|bugs|announce/;
@@ -108,6 +113,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const pastYears = (n) => (n === 1 ? "past year" : `past ${n} years`);
 const agoInYears = (years) => (years < 1 ? "less than a year ago" : `${Math.floor(years)} ${years < 2 ? "year" : "years"} ago`);
 const usable = (x) => Boolean(x) && x.status !== "missing";
+const NO_MERGES = "Reviews were collected before merges were counted. Run code-reviews again.";
 const NO_REPORT = { unknown: "No published report was found." };
 
 /** Best first: the 4 in "Log4j 2.25.0" and in "PLC4X 0.12.0" is part of the name, not the version. */
@@ -129,8 +135,7 @@ const names = (text, v) => new RegExp(`(?<!\\d|\\d\\.)${v.replaceAll(".", "\\.")
 export function compareRelease(report, releases, t = THRESHOLDS) {
   const stated = report.stated_release;
   if (!stated || !releases.all.length) return { kind: "none", stated };
-  // Reports are written up to two weeks before the meeting.
-  const written = new Date(time(report.date) - 14 * DAY).toISOString().slice(0, 10);
+  const written = new Date(time(report.date) - REPORT_WRITTEN_DAYS * DAY).toISOString().slice(0, 10);
   const catalog = releases.all.filter((r) => r.date <= written)
     .reduce((a, b) => (!a || b.date > a.date ? b : a), null);
   const v = version(stated.name);
@@ -152,6 +157,8 @@ export function compareRelease(report, releases, t = THRESHOLDS) {
 // `asks`, `about` and `how` are the text of the "scanning questions" page: the
 // questions a rule can raise, why a Director might ask, and what is checked.
 // Change them together with `check`. The tests compare `asks` with the code.
+// `answeredBy` names what the newest report can say about it: that the project is dormant, and then the
+// question is not raised, or a theme from report-history/phrases.toml, which is quoted next to it.
 // `check` returns one of:
 //   { question, because, sources, person? }  raise it; person: only people can settle it
 //   { met: "facts", sources? }
@@ -180,6 +187,7 @@ export const RULES = [
   },
   {
     id: "late-reports", area: "Reporting", needs: ["reports"],
+    answeredBy: { themes: ["late-report"] },
     expects: "Reports are not often late",
     asks: ["Would a reminder, a helper or a different month make reporting easier?"],
     about: "A PMC that reports, but often late, may only need a small change to how it works.",
@@ -216,11 +224,12 @@ export const RULES = [
     expects: "A dormant project names three available PMC members",
     asks: ["Which three PMC members are ready to step in if needed?"],
     about: "A quiet project is fine, as long as enough PMC members remain to act on a security report or to vote.",
-    how: () => "Runs only if the newest report declares the project dormant. Looks for \"three\" or \"3\" near \"PMC\" in the same sentence of that report. Other wording is missed, so read the report before you ask.",
+    how: () => "Runs only if the newest report declares the project dormant. Looks for \"three\" or \"3\" near \"PMC\" in the same sentence of that report, leaving out the membership data that the template fills in. Other wording is missed, so read the report before you ask.",
     check(e) {
       const [now] = filed(e);
       if (now?.state?.key !== "dormant") return null;
-      if (/\b(three|3)\b[^.]{0,60}\bPMC\b|\bPMC\b[^.]{0,60}\b(three|3)\b/i.test(now.text)) {
+      const written = now.text.replace(/^#+ *Membership Data.*\n(?:(?!#).*\n?)*/gim, "");
+      if (/\b(three|3)\b[^.]{0,60}\bPMC\b|\bPMC\b[^.]{0,60}\b(three|3)\b/i.test(written)) {
         return { met: `The ${now.date} report mentions three PMC members.`, sources: [now.source] };
       }
       return {
@@ -378,6 +387,7 @@ export const RULES = [
   },
   {
     id: "no-new-pmc", area: "People", needs: ["roster"],
+    answeredBy: { dormant: true, themes: ["few-people"] },
     expects: (t) => `Someone joined the PMC in the ${pastYears(t.yearsWithoutPmc)}`,
     asks: ["Who could join the PMC, and what is holding that back?"],
     about: "PMC members move on over time, so a PMC that adds nobody slowly loses the people who can vote on releases.",
@@ -395,7 +405,30 @@ export const RULES = [
     },
   },
   {
+    id: "stated-addition", area: "People", needs: ["reports", "roster"],
+    expects: "The report's newest PMC member agrees with the roster",
+    asks: ["Did the report miss a new PMC member?"],
+    about: "The Reporter tool fills in these lines. If they are out of date, an old draft may have been sent, and other parts may be old too.",
+    how: () => `Compares the last PMC addition in the newest report with the join dates in the public roster. Someone who joined more than ${REPORT_WRITTEN_DAYS} days after the date in the report, and more than ${REPORT_WRITTEN_DAYS} days before the meeting, raises the question. Dates from the day the PMC was set up do not count, and neither does anyone the report names. If the report does not use the usual wording, the answer is unknown.`,
+    check(e) {
+      const [now] = filed(e);
+      if (!now) return NO_REPORT;
+      const said = now.last_pmc_addition;
+      if (!said || Number.isNaN(time(said.date))) return { unknown: "The newest report does not give a date in the usual wording." };
+      const joined = (e.roster.recent ?? []).filter((p) => p.date);
+      if (!joined.length) return { unknown: "The roster has no dates." };
+      const plain = (s) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ");
+      const named = plain(`${now.text} ${said.name}`); // the PMC may welcome them in its own words
+      const missed = joined.filter((p) => !named.includes(plain(p.name)) && p.date !== joined.at(-1).date && days(said.date, p.date) > REPORT_WRITTEN_DAYS && days(p.date, now.date) > REPORT_WRITTEN_DAYS);
+      const says = `The ${now.date} report gives ${said.name}, ${said.date}, as the last PMC addition.`;
+      const sources = [now.source, e.roster.source];
+      if (!missed.length) return { met: says, sources };
+      return { question: "Did the report miss a new PMC member?", because: `${says} In the roster, ${missed.map((p) => `${p.name} joined on ${p.date}`).join(" and ")}.`, sources };
+    },
+  },
+  {
     id: "no-new-committer", area: "People", needs: ["reports"],
+    answeredBy: { dormant: true, themes: ["few-people"] },
     expects: (t) => `Someone became a committer in the ${pastYears(t.yearsWithoutCommitter)}`,
     asks: ["Are new contributors arriving, and is anyone mentoring them?"],
     about: "New committers are a sign that people can find their way into a project.",
@@ -411,6 +444,7 @@ export const RULES = [
   },
   {
     id: "few-pmc-seen", area: "People", needs: ["activity"],
+    answeredBy: { themes: ["few-people"] },
     expects: "At least three PMC members were seen on public lists lately",
     asks: ["Are at least three PMC members still following the project?"],
     about: "The Board asks every project to have at least three active PMC members, because a release needs three votes in favor.",
@@ -458,7 +492,29 @@ export const RULES = [
     },
   },
   {
+    id: "repeated-promise", area: "Releases", needs: ["reports", "releases"],
+    expects: "No release is planned in report after report",
+    asks: ["What is holding this release up?"],
+    about: "A release that is always coming next may need help, such as a release manager or more reviewers.",
+    how: (t) => `Looks in the six newest reports for sentences that plan a release and name its version. The same version in ${t.promisedReports} or more, the newest included, raises the question, unless the release catalog has it. A plan without a version number is missed.`,
+    check(e, t) {
+      if (!filed(e).length) return NO_REPORT;
+      const { promised } = e.reports.doc;
+      if (!promised) return { unknown: "Reports were collected before planned releases were looked for. Run report-history with --rebuild." };
+      const short = (v) => v?.replace(/(?:\.0)+$/, "");
+      const out = new Set(e.releases.all.map((r) => short(version(r.name))));
+      const late = promised.filter((p) => p.reports.length >= t.promisedReports && !out.has(short(p.version)));
+      if (!late.length) return { met: `No unreleased version is planned in ${t.promisedReports} or more of the six newest reports.` };
+      return {
+        question: "What is holding this release up?",
+        because: late.map((p) => `${p.version} is planned in ${p.reports.length} of the ${p.of} newest reports, and is not in the release catalog. First of these, ${p.reports.at(-1).date}: "${p.reports.at(-1).quote}" Newest, ${p.reports[0].date}: "${p.reports[0].quote}"`).join(" "),
+        sources: [...new Set(late.flatMap((p) => p.reports.map((r) => r.source)))],
+      };
+    },
+  },
+  {
     id: "no-release", area: "Releases", needs: ["releases"],
+    answeredBy: { dormant: true, themes: ["release-held-up"] },
     expects: (t) => `There was a release in the ${pastYears(t.yearsWithoutRelease)}`,
     asks: ["Can the project still make a release, for example for a security fix?"],
     about: "Even a finished project must be able to ship a security fix, and that takes people who know how to make a release.",
@@ -550,16 +606,18 @@ export const RULES = [
         const older = total(files.old_checksum);
         return { met: `The catalog has a signature and a checksum for all ${of}.${older ? ` ${older} older ${older === 1 ? "one has" : "ones have"} only MD5 or SHA-1.` : ""}`, sources: [files.source] };
       }
+      const looked = found.flatMap(([l]) => l.map((f) => f.checked ?? files.checked)).sort()[0];
       return {
         person: true,
         question: "Can the missing files be added, or the old release be archived?",
-        because: `Of ${of}, the catalog shows ${found.map(([l, what]) => `${what} for ${total(l)} (such as ${l[0].files[0]})`).join(", and ")}.`,
+        because: `Of ${of}, the catalog shows ${found.map(([l, what]) => `${what} for ${total(l)} (such as ${l[0].files[0]})`).join(", and ")}.${looked < files.checked ? ` Some were last looked at on ${looked}, so check the catalog before asking.` : ""}`,
         sources: [...new Set(found.flatMap(([l]) => l.map((f) => f.source)))].slice(0, 5),
       };
     },
   },
   {
     id: "release-gap", area: "Releases", needs: ["releaseChecks"],
+    answeredBy: { dormant: true, themes: ["release-held-up"] },
     expects: "The time since the last release is not unusual for this project",
     asks: ["Is another release planned, or is the project finished for now?"],
     about: "Some projects release every month and others every few years, and both can be fine. A gap says something only when it is long for that project.",
@@ -580,6 +638,7 @@ export const RULES = [
   },
   {
     id: "quiet-dev-list", area: "Mailing lists", needs: [["activity", "lists"]],
+    answeredBy: { dormant: true },
     expects: "People are talking on the development list",
     asks: ["Where does the project make its decisions now?"],
     about: "Decisions belong on the development list, where everyone can follow them. If it is quiet, they may be made somewhere else, or not at all.",
@@ -671,6 +730,7 @@ export const RULES = [
   },
   {
     id: "few-hands", area: "Code", needs: ["code"],
+    answeredBy: { dormant: true, themes: ["few-people"] },
     expects: "More than one person makes most of the commits",
     asks: ["What happens if that person steps away?"],
     about: "A project that depends on one person can stop suddenly.",
@@ -687,15 +747,47 @@ export const RULES = [
     },
   },
   {
+    id: "few-mergers", area: "Code", needs: ["reviews"],
+    expects: "More than one person merges most changes",
+    asks: ["Who else merges changes, and do the people who merge work for different employers?"],
+    about: "The people who merge decide what goes into the project. If one person does most of it, or all of them work for one company, the project depends on that person or company.",
+    how: (t) => `Works out how few people it takes to make more than half of the merges on GitHub in the last three full months when the data was collected. It leaves out pull requests written or merged by bots. If one person is enough, the question is raised. With fewer than ${t.reviewedPulls} such merges, the answer is unknown. Public data does not say who employs anyone, so that part is always for the PMC to answer.`,
+    check(e, t) {
+      const { merges: m, covers, source } = e.reviews.doc;
+      if (!m) return { unknown: NO_MERGES };
+      if (m.by_people < t.reviewedPulls) return { unknown: `${plural(m.by_people, "pull request")} by people merged from ${covers.from} to ${covers.to}, too few to judge.` };
+      const because = `${plural(m.mergers, "person", "people")} merged ${plural(m.by_people, "pull request")} from ${covers.from} to ${covers.to}. `;
+      if (m.mergers_for_half > 1) return { met: `${because}It takes ${m.mergers_for_half} people to make more than half of them.`, sources: [source] };
+      return { question: "Who else merges changes, and do the people who merge work for different employers?", because: `${because}One person made more than half of the merges.`, sources: [source] };
+    },
+  },
+  {
+    id: "unreviewed-merges", area: "Code", needs: ["reviews"],
+    expects: "Someone other than the author looks at most changes",
+    asks: ["Does someone else look at these changes, before or after they are merged?"],
+    about: "Projects may commit first and review later, but someone other than the author should look at some point.",
+    how: (t) => `Counts the pull requests that their own author merged on GitHub, with no review there by anyone else, in the last three full months when the data was collected. ${Math.round(t.unreviewedShare * 100)}% or more of those written and merged by people raises the question. With fewer than ${t.reviewedPulls}, the answer is unknown. Plain comments, and reviews by mail or in Jira, are not seen.`,
+    check(e, t) {
+      const { merges: m, covers, source } = e.reviews.doc;
+      if (!m) return { unknown: NO_MERGES };
+      if (m.by_people < t.reviewedPulls) return { unknown: `${plural(m.by_people, "pull request")} by people merged from ${covers.from} to ${covers.to}, too few to judge.` };
+      const because = `Of ${plural(m.by_people, "pull request")} by people merged from ${covers.from} to ${covers.to}, ${m.own_unreviewed} were merged by their own author without a review on GitHub by anyone else.`;
+      if (m.own_unreviewed / m.by_people < t.unreviewedShare) return { met: because, sources: [source] };
+      return { question: "Does someone else look at these changes, before or after they are merged?", because, sources: [source] };
+    },
+  },
+  {
     id: "few-reviewers", area: "Code", needs: ["reviews"],
+    answeredBy: { dormant: true, themes: ["few-people"] },
     expects: "More than one person reviews code",
     asks: ["Who else could review changes?"],
     about: "Review by a second person keeps quality up and spreads knowledge of the code.",
-    how: (t) => `Counts the people who reviewed someone else's pull request on GitHub, among those merged in the last three full months when the data was collected. One or none raises the question. With fewer than ${t.reviewedPulls} merged pull requests, the answer is unknown.`,
+    how: (t) => `Counts the people who reviewed someone else's pull request on GitHub, among those merged in the last three full months when the data was collected. One or none raises the question. With fewer than ${t.reviewedPulls} merged pull requests written by people, the answer is unknown.`,
     check(e, t) {
       const r = e.reviews.doc;
-      if (r.merged < t.reviewedPulls) return { unknown: `${plural(r.merged, "pull request")} merged from ${r.covers.from} to ${r.covers.to}, too few to judge.` };
-      const because = `${plural(r.reviewers, "person", "people")} reviewed someone else's pull request from ${r.covers.from} to ${r.covers.to}. ${r.reviewed} of ${r.read} merged pull requests had such a review.`;
+      const pulls = r.by_people ?? r.merged; // older files do not tell people and bots apart
+      if (pulls < t.reviewedPulls) return { unknown: `${plural(pulls, "pull request")} ${r.by_people === undefined ? "" : "by people "}merged from ${r.covers.from} to ${r.covers.to}, too few to judge.` };
+      const because = `${plural(r.reviewers, "person", "people")} reviewed someone else's pull request from ${r.covers.from} to ${r.covers.to}. ${r.by_people_reviewed ?? r.reviewed} of ${r.by_people ?? r.read} merged pull requests${r.by_people === undefined ? "" : " by people"} had such a review.`;
       if (r.reviewers > 1) return { met: because, sources: [r.source] };
       return { question: "Who else could review changes?", because, sources: [r.source] };
     },
@@ -734,6 +826,20 @@ function lacking(rule, evidence) {
 export const textOf = (expects, thresholds) => (typeof expects === "function" ? expects(thresholds) : expects);
 
 /**
+ * What the newest report says about a rule's subject: {words, enough}, or null. Only a project that calls itself
+ * dormant is not asked. Phrases are matched loosely, so a quote goes with the question and never replaces it.
+ * Nothing counts if a report was missed since: the PMC may be gone.
+ */
+function alreadySaid(rule, evidence) {
+  const now = rule.answeredBy && usable(evidence.reports) ? evidence.reports.doc.meetings[0] : null;
+  if (now?.kind !== "report") return null;
+  const { dormant, themes = [] } = rule.answeredBy;
+  if (dormant && now.state?.key === "dormant") return { enough: true, words: `The ${now.date} report gives the state of the project as "${now.state.words}", so this is not asked.` };
+  const theme = now.themes?.find((x) => themes.includes(x.id));
+  return theme ? { enough: false, words: `The ${now.date} report says: "${theme.quote}"` } : null;
+}
+
+/**
  * Run every rule. `limits` replaces the defaults it names.
  * @returns {{questions: object[], skipped: {id: string, missing: string[]}[], evidence: object[]}}
  *   evidence has one row for each rule that applies:
@@ -743,6 +849,7 @@ export function ask(evidence, limits = {}) {
   const thresholds = { ...THRESHOLDS, ...limits };
   const questions = [];
   const skipped = [];
+  const notAsked = new Set(); // the check stays in the evidence
   const rows = [];
   for (const rule of RULES) {
     const row = { id: rule.id, area: rule.area, expects: textOf(rule.expects, thresholds) };
@@ -755,6 +862,9 @@ export function ask(evidence, limits = {}) {
     }
     const hit = rule.check(evidence, thresholds);
     if (!hit) continue;
+    const said = hit.question ? alreadySaid(rule, evidence) : null;
+    if (said) hit.because += ` ${said.words}`;
+    if (said?.enough) notAsked.add(rule.id);
     const used = rule.needs.map((k) => evidence[[k].flat().find((x) => usable(evidence[x]))]);
     const partial = used.some((x) => x.status === "degraded");
     // A rule is only as fresh as its oldest source.
@@ -766,5 +876,5 @@ export function ask(evidence, limits = {}) {
       questions.push({ id: rule.id, area: rule.area, housekeeping: Boolean(rule.housekeeping), question: hit.question, because: hit.because, sources, partial, status, asOf });
     }
   }
-  return { questions, skipped, evidence: rows };
+  return { questions: questions.filter((q) => !notAsked.has(q.id)), skipped, evidence: rows };
 }
