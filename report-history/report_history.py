@@ -693,16 +693,15 @@ def merge(cached: dict, fresh: dict) -> dict:
     meetings = dict(cached.get("meetings", {}))
     for day, m in fresh["meetings"].items():
         old = meetings.get(day)
-        if old and _digest(old) != _digest(m):
+        if old and (old.get("revised") or _digest(old) != _digest(m)):
             m = {**m, "revised": True}
-        elif old:
-            m = old
         meetings[day] = m
     return {**fresh, "meetings": meetings}
 
 
 def _digest(meeting: dict) -> str:
-    body = {k: v for k, v in meeting.items() if k != "revised"}
+    """Of what was published only. What our rules read in it can change with the rules."""
+    body = {k: meeting.get(k) for k in ("kind", "reporter", "source", "text")}
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
 

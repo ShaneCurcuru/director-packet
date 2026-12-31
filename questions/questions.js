@@ -128,7 +128,9 @@ const names = (text, v) => new RegExp(`(?<!\\d|\\d\\.)${v.replaceAll(".", "\\.")
 
 /**
  * Compare the newest release a report names with the release catalog.
- * @returns {{kind: "none"|"agree"|"older"|"unlisted", stated?, catalog?}}
+ * @returns {{kind: "none"|"agree"|"named"|"near"|"older"|"unlisted", stated?, catalog?}}
+ *   named     the catalog had a clearly newer release (`catalog`), and the report names that too
+ *   near      the catalog does not have that number, but it has another release (`catalog`) of about that date
  *   older     the catalog had a clearly newer release when the report was written
  *   unlisted  the report names a release that the catalog does not have
  */
@@ -139,14 +141,17 @@ export function compareRelease(report, releases, t = THRESHOLDS) {
   const catalog = releases.all.filter((r) => r.date <= written)
     .reduce((a, b) => (!a || b.date > a.date ? b : a), null);
   const v = version(stated.name);
+  const plain = (x) => x?.replace(/[-.]?([a-z]+)[-.]?/, "$1").replace(/(?:\.0)+(?=$|[a-z])/, ""); // 5.0.M3 is 5.0-M3, and 0.26 is 0.26.0
   if (catalog && days(stated.date, catalog.date) > t.releaseGapDays) {
     // The report may name the newer one without a date this tool can read.
     const newer = version(catalog.name);
     const named = newer && names(report.text, newer);
-    return { kind: named ? "agree" : "older", stated, catalog };
+    return { kind: !named ? "older" : plain(newer) === plain(v) ? "agree" : "named", stated, catalog };
   }
-  const listed = releases.all.some((r) => version(r.name) === v || Math.abs(days(r.date, stated.date)) <= t.releaseSlackDays);
-  return { kind: listed ? "agree" : "unlisted", stated, catalog };
+  if (releases.all.some((r) => plain(version(r.name)) === plain(v))) return { kind: "agree", stated, catalog };
+  const apart = (r) => Math.abs(days(r.date, stated.date));
+  const near = releases.all.reduce((a, b) => (!a || apart(b) < apart(a) ? b : a), null);
+  return apart(near) <= t.releaseSlackDays ? { kind: "near", stated, catalog: near } : { kind: "unlisted", stated, catalog };
 }
 
 /** A version may be published this many days after its vote began. */
@@ -423,7 +428,9 @@ export const RULES = [
       const plain = (s) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ");
       const named = plain(`${now.text} ${said.name}`); // the PMC may welcome them in its own words
       const missed = joined.filter((p) => !named.includes(plain(p.name)) && p.date !== joined.at(-1).date && days(said.date, p.date) > REPORT_WRITTEN_DAYS && days(p.date, now.date) > REPORT_WRITTEN_DAYS);
-      const says = `The ${now.date} report gives ${said.name}, ${said.date}, as the last PMC addition.`;
+      const says = said.name === "Name not given" // from report-history
+        ? `The ${now.date} report gives ${said.date} as the date of the last PMC addition, without a name.`
+        : `The ${now.date} report gives ${said.name}, ${said.date}, as the last PMC addition.`;
       const sources = [now.source, e.roster.source];
       if (!missed.length) return { met: says, sources };
       return { question: "Did the report miss a new PMC member?", because: `${says} In the roster, ${missed.map((p) => `${p.name} joined on ${p.date}`).join(" and ")}.`, sources };
@@ -485,6 +492,8 @@ export const RULES = [
       const says = `The newest dated release in the ${now.date} report is ${stated.name}, ${stated.date}.`;
       const sources = [now.source, e.releases.source];
       if (kind === "agree") return { met: `${says} The catalog agrees.`, sources };
+      if (kind === "named") return { met: `${says} It also names the newest one in the catalog then: ${catalog.name}, ${catalog.date}.`, sources };
+      if (kind === "near") return { met: `${says} The catalog does not have that number. Nearest in time is ${catalog.name}, ${catalog.date}.`, sources };
       return kind === "older" ? {
         question: "Is the release section of the report up to date?",
         because: `${says} The catalog had a newer one by then: ${catalog.name}, ${catalog.date}.`, sources,
