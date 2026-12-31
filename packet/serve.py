@@ -36,6 +36,7 @@ the pages use can be read: see PAGES and CACHED. Standard library only.
 """
 
 import argparse
+import http.server
 import json
 import os
 import re
@@ -47,7 +48,7 @@ import time
 from email.utils import formatdate, parsedate_to_datetime
 from functools import partial
 from http.client import HTTPException
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -74,6 +75,12 @@ REFRESHED = {  # what a page can start, and nothing else
 }
 PROJECT = re.compile(r"[a-z0-9][a-z0-9-]*")
 STOP = 5  # seconds that a collector gets to end when the server stops
+
+
+class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
+    """With room for all files of a page at once: export.js asks for about ten, and Python lets only five wait."""
+
+    request_queue_size = 64
 
 
 class Metrics:
