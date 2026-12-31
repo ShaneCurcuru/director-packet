@@ -16,7 +16,7 @@ limitations under the License.
 
 # Code reviews
 
-Counts how many different people review each project's pull requests on GitHub.
+Counts how many different people review and merge each project's pull requests on GitHub.
 
 ## Run it
 
@@ -42,9 +42,11 @@ come from comdev-metrics, on projects.apache.org.
 | `repos`, `repos_left_out` | The repositories read, and how many more there are |
 | `merged`, `read` | Merged pull requests, and how many of them were read |
 | `reviewed` | Of those read, how many had a review by someone other than the author |
+| `by_people`, `by_people_reviewed` | The same two numbers for pull requests written by people, without those of bots |
 | `reviewers` | Different people who reviewed someone else's pull request |
 | `reviewers_of_two` | Those who reviewed two or more |
 | `busiest_share` | Share of the reviewed pull requests that the busiest reviewer looked at |
+| `merges` | Only pull requests that a person wrote and a person merged. `by_people`: how many. `mergers`: different people who merged them. `mergers_for_half`: how few of those made half of the merges. `own`: merged by their own author. `own_unreviewed`: the part of `own` that nobody else reviewed |
 | `by_month` | `reviewers` for each month |
 
 ## Cache
@@ -55,6 +57,9 @@ published file has numbers only.
 ## Limits
 
 - Bots and review tools are left out. The list is `BOTS` in the code.
+- Nothing here says who employs anyone. Few people merging is a sign to ask about, not proof of
+  reliance on one company.
+- A pull request closed by a direct push does not count as merged on GitHub.
 - Plain comments do not count as reviews. Nor does review by mail or in Jira.
 - It reads the 10 repositories with the most commits, and up to 1,000 pull requests from
   each in a month.

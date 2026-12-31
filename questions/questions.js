@@ -60,7 +60,8 @@ export const LIMITS = {
   unansweredShare: { value: 0.5, min: 0.05, max: 1, part: true, means: "Share of user list threads without a reply: 0.5 is half" },
   unansweredThreads: { value: 10, min: 2, max: 1000, means: "User list threads in three months needed to judge replies" },
   concentrationCommits: { value: 20, min: 2, max: 10000, means: "Commits in 12 months needed to judge how many people make them" },
-  reviewedPulls: { value: 10, min: 2, max: 10000, means: "Merged pull requests needed to judge how many people review" },
+  reviewedPulls: { value: 10, min: 2, max: 10000, means: "Merged pull requests needed to judge how many people review or merge" },
+  unreviewedShare: { value: 0.5, min: 0.05, max: 1, part: true, means: "Share of pull requests merged by their own author without a review: 0.5 is half" },
 };
 
 /** Set by ASF policy, so not a matter of taste. */
@@ -112,6 +113,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const pastYears = (n) => (n === 1 ? "past year" : `past ${n} years`);
 const agoInYears = (years) => (years < 1 ? "less than a year ago" : `${Math.floor(years)} ${years < 2 ? "year" : "years"} ago`);
 const usable = (x) => Boolean(x) && x.status !== "missing";
+const NO_MERGES = "Reviews were collected before merges were counted. Run code-reviews again.";
 const NO_REPORT = { unknown: "No published report was found." };
 
 /** Best first: the 4 in "Log4j 2.25.0" and in "PLC4X 0.12.0" is part of the name, not the version. */
@@ -707,16 +709,47 @@ export const RULES = [
     },
   },
   {
+    id: "few-mergers", area: "Code", needs: ["reviews"],
+    expects: "More than one person merges most changes",
+    asks: ["Who else merges changes, and do the people who merge work for different employers?"],
+    about: "The people who merge decide what goes into the project. If one person does most of it, or all of them work for one company, the project depends on that person or company.",
+    how: (t) => `Works out how few people it takes to make more than half of the merges on GitHub in the last three full months when the data was collected. It leaves out pull requests written or merged by bots. If one person is enough, the question is raised. With fewer than ${t.reviewedPulls} such merges, the answer is unknown. Public data does not say who employs anyone, so that part is always for the PMC to answer.`,
+    check(e, t) {
+      const { merges: m, covers, source } = e.reviews.doc;
+      if (!m) return { unknown: NO_MERGES };
+      if (m.by_people < t.reviewedPulls) return { unknown: `${plural(m.by_people, "pull request")} by people merged from ${covers.from} to ${covers.to}, too few to judge.` };
+      const because = `${plural(m.mergers, "person", "people")} merged ${plural(m.by_people, "pull request")} from ${covers.from} to ${covers.to}. `;
+      if (m.mergers_for_half > 1) return { met: `${because}It takes ${m.mergers_for_half} people to make more than half of them.`, sources: [source] };
+      return { question: "Who else merges changes, and do the people who merge work for different employers?", because: `${because}One person made more than half of the merges.`, sources: [source] };
+    },
+  },
+  {
+    id: "unreviewed-merges", area: "Code", needs: ["reviews"],
+    expects: "Someone other than the author looks at most changes",
+    asks: ["Does someone else look at these changes, before or after they are merged?"],
+    about: "Projects may commit first and review later, but someone other than the author should look at some point.",
+    how: (t) => `Counts the pull requests that their own author merged on GitHub, with no review there by anyone else, in the last three full months when the data was collected. ${Math.round(t.unreviewedShare * 100)}% or more of those written and merged by people raises the question. With fewer than ${t.reviewedPulls}, the answer is unknown. Plain comments, and reviews by mail or in Jira, are not seen.`,
+    check(e, t) {
+      const { merges: m, covers, source } = e.reviews.doc;
+      if (!m) return { unknown: NO_MERGES };
+      if (m.by_people < t.reviewedPulls) return { unknown: `${plural(m.by_people, "pull request")} by people merged from ${covers.from} to ${covers.to}, too few to judge.` };
+      const because = `Of ${plural(m.by_people, "pull request")} by people merged from ${covers.from} to ${covers.to}, ${m.own_unreviewed} were merged by their own author without a review on GitHub by anyone else.`;
+      if (m.own_unreviewed / m.by_people < t.unreviewedShare) return { met: because, sources: [source] };
+      return { question: "Does someone else look at these changes, before or after they are merged?", because, sources: [source] };
+    },
+  },
+  {
     id: "few-reviewers", area: "Code", needs: ["reviews"],
     answeredBy: { dormant: true, themes: ["few-people"] },
     expects: "More than one person reviews code",
     asks: ["Who else could review changes?"],
     about: "Review by a second person keeps quality up and spreads knowledge of the code.",
-    how: (t) => `Counts the people who reviewed someone else's pull request on GitHub, among those merged in the last three full months when the data was collected. One or none raises the question. With fewer than ${t.reviewedPulls} merged pull requests, the answer is unknown.`,
+    how: (t) => `Counts the people who reviewed someone else's pull request on GitHub, among those merged in the last three full months when the data was collected. One or none raises the question. With fewer than ${t.reviewedPulls} merged pull requests written by people, the answer is unknown.`,
     check(e, t) {
       const r = e.reviews.doc;
-      if (r.merged < t.reviewedPulls) return { unknown: `${plural(r.merged, "pull request")} merged from ${r.covers.from} to ${r.covers.to}, too few to judge.` };
-      const because = `${plural(r.reviewers, "person", "people")} reviewed someone else's pull request from ${r.covers.from} to ${r.covers.to}. ${r.reviewed} of ${r.read} merged pull requests had such a review.`;
+      const pulls = r.by_people ?? r.merged; // older files do not tell people and bots apart
+      if (pulls < t.reviewedPulls) return { unknown: `${plural(pulls, "pull request")} ${r.by_people === undefined ? "" : "by people "}merged from ${r.covers.from} to ${r.covers.to}, too few to judge.` };
+      const because = `${plural(r.reviewers, "person", "people")} reviewed someone else's pull request from ${r.covers.from} to ${r.covers.to}. ${r.by_people_reviewed ?? r.reviewed} of ${r.by_people ?? r.read} merged pull requests${r.by_people === undefined ? "" : " by people"} had such a review.`;
       if (r.reviewers > 1) return { met: because, sources: [r.source] };
       return { question: "Who else could review changes?", because, sources: [r.source] };
     },

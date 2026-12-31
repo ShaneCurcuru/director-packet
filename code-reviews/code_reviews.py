@@ -16,7 +16,7 @@
 # requires-python = ">=3.14"
 # dependencies = []
 # ///
-"""Code reviews: how many different people review each project's changes.
+"""Code reviews: how many different people review and merge changes.
 
 Self-contained: standard library only, and imports nothing from the other
 modules. Takes each project's repository names from comdev-metrics, asks GitHub
@@ -54,7 +54,7 @@ if TYPE_CHECKING:
 METRICS = "https://projects.apache.org/metrics/data/"
 GRAPHQL = "https://api.github.com/graphql"
 SCHEMA = 1  # format of the files other modules read
-PARSER = 1  # bump when digest() changes: cached months are fetched again
+PARSER = 2  # bump when digest() changes: cached months are fetched again
 MONTHS = 3  # full months to cover
 MAX_REPOS = 10  # busiest repositories to read, per project
 MAX_PULLS = 1000  # to read per repository and month; GitHub's search stops here too
@@ -67,14 +67,17 @@ query($q: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
       number
-      author { login }
+      author { login __typename }
+      mergedBy { login __typename }
       reviews(first: 50) { nodes { author { login __typename } } }
     } }
   }
 }"""
 # Review tools that GitHub reports as ordinary users.
 BOTS = re.compile(
-    r"\[bot\]$|-bot$|^bot-|^asf-?ci|^copilot|coderabbit|codecov|sonar|^github-actions|^gemini-code-assist", re.I
+    r"\[bot\]$|-bot$|^bot-|^asf-?ci|^copilot|coderabbit|codecov|sonar|^github-actions|^gemini-code-assist"
+    r"|^asfgit$|^asf-gitbox|^scala-steward|^renovate",
+    re.I,
 )
 
 
@@ -94,8 +97,10 @@ def digest(pulls: list[dict]) -> dict:
     """What the cache keeps: how many pull requests each person reviewed.
 
     A person counts once per pull request, and never on their own. Comments
-    outside a review do not count."""
-    reviewers, reviewed = Counter(), 0
+    outside a review do not count. Merges count only for pull requests written
+    and merged by people, so that updates from Dependabot do not add to them."""
+    reviewers, mergers = Counter(), Counter()
+    reviewed = by_people = by_people_reviewed = self_merged = self_unreviewed = 0
     for p in pulls:
         author = (p.get("author") or {}).get("login")
         people = {
@@ -105,7 +110,36 @@ def digest(pulls: list[dict]) -> dict:
         }
         reviewed += bool(people)
         reviewers.update(people)
-    return {"merged_read": len(pulls), "reviewed": reviewed, "reviewers": dict(reviewers)}
+        if not is_bot(p.get("author")):
+            by_people += 1
+            by_people_reviewed += bool(people)
+        merger = p.get("mergedBy")
+        if not merger or is_bot(merger) or is_bot(p.get("author")):
+            continue
+        mergers[merger["login"]] += 1
+        if merger["login"] == author:
+            self_merged += 1
+            self_unreviewed += not people
+    return {
+        "merged_read": len(pulls),
+        "reviewed": reviewed,
+        "by_people": by_people,
+        "by_people_reviewed": by_people_reviewed,
+        "reviewers": dict(reviewers),
+        "mergers": dict(mergers),
+        "self_merged": self_merged,
+        "self_unreviewed": self_unreviewed,
+    }
+
+
+def people_for_half(counts: Counter) -> int:
+    """How few people it takes to make more than half of the total."""
+    left, n = sum(counts.values()) / 2, 0
+    for _, c in counts.most_common():
+        if left < 0:
+            break
+        left, n = left - c, n + 1
+    return n
 
 
 def full_months(today: date, n: int = MONTHS) -> list[str]:
@@ -120,14 +154,18 @@ def busiest_repos(metrics: dict) -> list[str]:
 
 def build_output(pid: str, org: str, cache: dict, repos: list[str], skipped: int, status: str, today: date) -> dict:
     months = full_months(today)
-    total, by_month = Counter(), {}
-    merged = read = reviewed = 0
+    total, mergers, by_month = Counter(), Counter(), {}
+    merged = read = reviewed = by_people = by_people_reviewed = self_merged = self_unreviewed = 0
     for ym in months:
         people = Counter()
         for repo in repos:
             m = cache["months"].get(f"{repo}|{ym}")
             if m:
                 people.update(m["reviewers"])
+                mergers.update(m["mergers"])
+                self_merged, self_unreviewed = self_merged + m["self_merged"], self_unreviewed + m["self_unreviewed"]
+                by_people += m["by_people"]
+                by_people_reviewed += m["by_people_reviewed"]
                 merged, read, reviewed = merged + m["merged"], read + m["merged_read"], reviewed + m["reviewed"]
         by_month[ym] = {"reviewers": len(people)}
         total.update(people)
@@ -145,9 +183,18 @@ def build_output(pid: str, org: str, cache: dict, repos: list[str], skipped: int
         "merged": merged,
         "read": read,
         "reviewed": reviewed,
+        "by_people": by_people,
+        "by_people_reviewed": by_people_reviewed,
         "reviewers": len(total),
         "reviewers_of_two": sum(n >= 2 for n in total.values()),
         "busiest_share": round(top / reviewed, 2) if reviewed else None,
+        "merges": {
+            "by_people": sum(mergers.values()),
+            "mergers": len(mergers),
+            "mergers_for_half": people_for_half(mergers),
+            "own": self_merged,
+            "own_unreviewed": self_unreviewed,
+        },
         "by_month": by_month,
     }
 
