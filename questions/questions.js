@@ -75,6 +75,9 @@ export const THRESHOLDS = {
   ...POLICY,
 };
 
+/** Reports are written up to this many days before the meeting. */
+const REPORT_WRITTEN_DAYS = 14;
+
 /** Lists that mostly carry automated mail or one-way news. */
 const AUTOMATED_LISTS = /commit|issue|notif|review|build|jira|cvs|svn|github|gitbox|bugs|announce/;
 const REPORTING_GUIDE = "https://www.apache.org/foundation/board/reporting";
@@ -130,8 +133,7 @@ const names = (text, v) => new RegExp(`(?<!\\d|\\d\\.)${v.replaceAll(".", "\\.")
 export function compareRelease(report, releases, t = THRESHOLDS) {
   const stated = report.stated_release;
   if (!stated || !releases.all.length) return { kind: "none", stated };
-  // Reports are written up to two weeks before the meeting.
-  const written = new Date(time(report.date) - 14 * DAY).toISOString().slice(0, 10);
+  const written = new Date(time(report.date) - REPORT_WRITTEN_DAYS * DAY).toISOString().slice(0, 10);
   const catalog = releases.all.filter((r) => r.date <= written)
     .reduce((a, b) => (!a || b.date > a.date ? b : a), null);
   const v = version(stated.name);
@@ -397,6 +399,28 @@ export const RULES = [
         because: `${when}, ${whole(yearsSince(last.date, e.today))} years ago. The PMC lists ${plural(e.roster.size, "member")}.`,
         sources: [e.roster.source],
       };
+    },
+  },
+  {
+    id: "stated-addition", area: "People", needs: ["reports", "roster"],
+    expects: "The report's newest PMC member agrees with the roster",
+    asks: ["Did the report miss a new PMC member?"],
+    about: "The Reporter tool fills in these lines. If they are out of date, an old draft may have been sent, and other parts may be old too.",
+    how: () => `Compares the last PMC addition in the newest report with the join dates in the public roster. Someone who joined more than ${REPORT_WRITTEN_DAYS} days after the date in the report, and more than ${REPORT_WRITTEN_DAYS} days before the meeting, raises the question. Dates from the day the PMC was set up do not count, and neither does anyone the report names. If the report does not use the usual wording, the answer is unknown.`,
+    check(e) {
+      const [now] = filed(e);
+      if (!now) return NO_REPORT;
+      const said = now.last_pmc_addition;
+      if (!said || Number.isNaN(time(said.date))) return { unknown: "The newest report does not give a date in the usual wording." };
+      const joined = (e.roster.recent ?? []).filter((p) => p.date);
+      if (!joined.length) return { unknown: "The roster has no dates." };
+      const plain = (s) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ");
+      const named = plain(`${now.text} ${said.name}`); // the PMC may welcome them in its own words
+      const missed = joined.filter((p) => !named.includes(plain(p.name)) && p.date !== joined.at(-1).date && days(said.date, p.date) > REPORT_WRITTEN_DAYS && days(p.date, now.date) > REPORT_WRITTEN_DAYS);
+      const says = `The ${now.date} report gives ${said.name}, ${said.date}, as the last PMC addition.`;
+      const sources = [now.source, e.roster.source];
+      if (!missed.length) return { met: says, sources };
+      return { question: "Did the report miss a new PMC member?", because: `${says} In the roster, ${missed.map((p) => `${p.name} joined on ${p.date}`).join(" and ")}.`, sources };
     },
   },
   {
