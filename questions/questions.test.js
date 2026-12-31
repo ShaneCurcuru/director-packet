@@ -65,8 +65,8 @@ test("a project like Samza", () => {
 
 test("a PMC addition that the report missed", () => {
   const people = (...dates) => dates.map((date, i) => ({ name: `Person ${i}`, date }));
-  const row = (said, recent, text = "") => ask(healthy({ roster: { status: "ok", size: 9, last: recent[0], recent },
-    reports: { status: "ok", doc: { decisions: [], meetings: [filed("2026-10-21", "Ongoing", "ongoing", { text, last_pmc_addition: said && { name: "Kim", date: said } })] } },
+  const row = (said, recent, text = "", name = "Kim") => ask(healthy({ roster: { status: "ok", size: 9, last: recent[0], recent },
+    reports: { status: "ok", doc: { decisions: [], meetings: [filed("2026-10-21", "Ongoing", "ongoing", { text, last_pmc_addition: said && { name, date: said } })] } },
   })).evidence.find((r) => r.id === "stated-addition");
   assert.equal(row("2025-01-10", people("2026-03-02", "2025-01-10", "2020-01-01")).status, "not-met");
   assert.match(row("2025-01-10", people("2026-03-02", "2020-01-01")).found, /Person 0 joined on 2026-03-02/);
@@ -74,6 +74,7 @@ test("a PMC addition that the report missed", () => {
   assert.equal(row("2025-01-10", people("2025-01-20", "2020-01-01")).status, "met"); // the same person, added days later
   assert.equal(row("2024-12-18", people("2026-01-21", "2026-01-21")).status, "met"); // the PMC was set up that day
   assert.equal(row("2025-01-10", people("2026-03-02", "2020-01-01"), "We welcomed Pérson\n0 to the PMC.").status, "met");
+  assert.match(row("2025-01-10", people("2020-01-01"), "", "Name not given").found, /gives 2025-01-10 as the date of the last PMC addition, without a name\./);
   assert.equal(row(null, people("2026-03-02")).status, "unknown");
   assert.equal(row("2026-02-31x", people("2026-03-02")).status, "unknown");
 });
@@ -269,8 +270,10 @@ test("the stated release against the catalog", () => {
   const kind = (name, date, text = "") => compareRelease({ date: "2026-08-19", text, stated_release: name && { name, date } }, { all }).kind;
   assert.equal(kind("Foo 2.0.1", "2025-08-20"), "agree");
   assert.equal(kind("Foo 1.9.6", "2022-04-12"), "older");
-  assert.equal(kind("Foo 1.9.6", "2022-04-12", "We also shipped 2.0.1."), "agree");
+  assert.equal(kind("Foo 1.9.6", "2022-04-12", "We also shipped 2.0.1."), "named");
+  assert.equal(kind("Foo 2.0.1", "2025-01-11", "Foo 2.0.1 is out."), "agree"); // only the dates differ
   assert.equal(kind("Foo 3.0", "2026-08-01"), "unlisted");
+  assert.equal(kind("Foo Plugin 7.1", "2025-08-20"), "near"); // another release, days apart
   assert.equal(kind(null), "none");
   // A release after the report was written does not make the report wrong.
   assert.equal(compareRelease({ date: "2025-08-20", text: "", stated_release: { name: "1.9.6", date: "2022-04-12" } }, { all }).kind, "agree");
@@ -494,6 +497,9 @@ test("versions are read with a v, without dots, and next to the name", () => {
   assert.equal(listed("Solr Operator 0.10.0", "Solr Operator v0.10.0"), "agree");
   assert.equal(listed("Shared Resources 7", "Maven Shared Resources 7"), "agree");
   assert.equal(listed("xslt3.0", "XSLT 3.0"), "agree");
+  assert.equal(listed("Cayenne 5.0.M3", "Cayenne 5.0-M3"), "agree");
+  assert.equal(listed("tvm v0.26", "TVM v0.26.0"), "agree");
+  assert.equal(listed("Foo 10", "Foo 1"), "unlisted");
   assert.equal(listed("Solr Operator 0.10.0", "Solr Operator v0.9.0"), "unlisted");
 });
 
@@ -502,5 +508,5 @@ test("a longer version in the report does not count as the newer release", () =>
   const kind = (text) => compareRelease({ date: "2026-10-21", text, stated_release: { name: "Foo 1.1.0", date: "2025-06-01" } }, { all }).kind;
   assert.equal(kind("It needs Java 11.2."), "older");
   assert.equal(kind("We plan 1.2.3."), "older");
-  assert.equal(kind("We also shipped Foo v1.2."), "agree");
+  assert.equal(kind("We also shipped Foo v1.2."), "named");
 });

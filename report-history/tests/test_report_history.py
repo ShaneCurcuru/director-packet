@@ -638,6 +638,16 @@ class Cache(unittest.TestCase):
         self.assertEqual([m["date"] for m in doc["meetings"]], ["2026-09-16", "2026-06-17"])
         self.assertTrue(doc["meetings"][0]["revised"])
         self.assertNotIn("revised", doc["meetings"][1])
+        doc = self.run_with((200, page(("2026-09-16", report(state="Ongoing"))), "c"))
+        self.assertTrue(doc["meetings"][0]["revised"], "the mark stays")
+
+    def test_new_rules_do_not_mark_a_meeting_as_revised(self):
+        published = page(("2026-09-16", report()))
+        with mock.patch.multiple(R, declared_state=lambda text: None, _last_addition=lambda *a: None):
+            self.run_with((200, published, "a"))
+        doc = self.run_with((200, published, "b"))
+        self.assertIsNotNone(doc["meetings"][0]["state"])
+        self.assertNotIn("revised", doc["meetings"][0])
 
     def test_old_meetings_are_left_out_but_cached(self):
         doc = self.run_with((200, page(("2026-09-16", report()), ("2019-01-16", report())), "a"))
