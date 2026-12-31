@@ -54,6 +54,7 @@ from cache_folder import add_cache_option, cache_folder
 from due_projects import add_due_option, due_projects
 
 BASE = "https://www.apache.org/foundation/board/minutes/"
+CALENDAR = "https://www.apache.org/foundation/board/calendar.html"
 SCHEMA = 1  # format of the files other modules read
 PARSER = 2  # bump when parsing changes: cached meetings are rebuilt
 KEEP_MONTHS = 36  # meetings older than this are left out of the output
@@ -103,6 +104,14 @@ def parse_index(page: str) -> dict[str, dict]:
         if name not in NOT_PROJECTS:
             out[project_id(name)] = {"name": name, "href": href}
     return out
+
+
+def parse_calendar(page: str) -> list[str]:
+    """The dates of all meetings with published minutes."""
+    found = set(re.findall(r'href="[^"]*/board_minutes_(\d{4})_(\d\d)_(\d\d)\.', page))
+    if not found:
+        raise ValueError("the Board calendar no longer links to minutes")
+    return sorted("-".join(d) for d in found)
 
 
 FOLLOW_UP = re.compile(
@@ -804,20 +813,21 @@ def update_project(pid: str, entry: dict, data_dir: Path, fetch, today: date) ->
 
 
 def read_minutes(data_dir: Path, fetch, today: date) -> tuple[dict | None, bool]:
-    """({date: {source, items}} of the past year, whether all of them could be read). The projects' own pages say
-    when the Board met. Published minutes are read once."""
+    """({date: {source, items}} of the past year, whether all of them could be read). The Board's calendar says when
+    it met: a project's own page has only the months of its reports. Published minutes are read once."""
     path = data_dir / "_cache" / "_minutes.json"
     kept = read_json(path) or {}
     since = _back(today, MINUTES_MONTHS)
-    met = {}
-    for file in (data_dir / "_cache").glob("[!_]*.json"):
-        for day, m in (read_json(file) or {}).get("meetings", {}).items():
-            if day >= since and m.get("source"):
-                met[day] = m["source"].partition("#")[0]
-    minutes, complete = {d: m for d, m in kept.items() if d >= since}, True
-    for day, url in sorted(met.items()):
-        if day in minutes:
+    minutes, complete, met = {d: m for d, m in kept.items() if d >= since}, True, []
+    try:
+        met = parse_calendar(fetch(CALENDAR)[1])
+    except (OSError, ValueError) as e:
+        print(f"  Board calendar: {e}", file=sys.stderr)
+        complete = False
+    for day in met:
+        if day < since or day in minutes:
             continue
+        url = f"{BASE}{day[:4]}/board_minutes_{day.replace('-', '_')}.html"
         try:
             minutes[day] = {"source": url, "items": parse_follow_ups(fetch(url)[1])}
         except (OSError, ValueError) as e:
@@ -828,7 +838,7 @@ def read_minutes(data_dir: Path, fetch, today: date) -> tuple[dict | None, bool]
 
 
 def add_follow_ups(data_dir: Path, minutes: dict | None, today: date) -> None:
-    """Put the follow-ups in the files of all projects. The minutes to read are known only after their pages."""
+    """Put the follow-ups in the files of all projects, also those that were not collected now."""
     for file in data_dir.glob("[!_]*.json"):
         if (doc := read_json(file)) and doc.get("project"):
             since = _back(today, MINUTES_MONTHS)
