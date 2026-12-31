@@ -74,6 +74,34 @@ not = [
 ]
 
 [[theme]]
+id = "one-company"
+label = "Reliance on one company"
+looks_for = "The PMC saying that most of its people or work come from one company, or that it needs people from more."
+patterns = [
+  '''\b(?:develop\w*|contribut\w+|committers?|pmc|members?|maintain\w*|people|work|commits?|reviewers?|community)\b[^.]{0,80}\b(?:the same|one|a single|a sole)\s+(?:company|employer|organi[sz]ation|vendor|corporation)\b''',
+  '''\b(?:lack of|lacks?|low|limited|insufficient|improv\w+|increas\w+|grow\w*|more|better|need\w*)\b[^.]{0,30}\b(?:company|corporate|employer|organi[sz]ational|vendor|affiliation)\s+(?:diversity|independence)\b''',
+  '''\b(?:rel(?:y|ies|iance|iant)|depend\w*)\s+(?:heavily\s+|mostly\s+|too much\s+)?(?:up)?on\s+(?:the same|one|a single)\s+(?:company|employer|organi[sz]ation|vendor)\b''',
+  '''\b(?:primary|main|largest|dominant)\s+(?:corporate|company|vendor)\s+(?:contributors?|sponsors?|backers?)\b''',
+  '''\bconcentrated\s+(?:at|in|within|around)\s+(?:[\w-]+\s+){0,3}(?:compan(?:y|ies)|employers?|vendors?|organi[sz]ations?)\b''',
+]
+unless = '''\b(?:no|not|than|beyond)\s+(?:\w+\s+){0,2}(?:one|single|same)\s+(?:company|employer|organi[sz]ation|vendor)\b'''
+example = [
+  "Apache SIS is still developed mostly by two developers of the same company, but the activity is high.",
+  "Additionally, most new contributors are coming from the same company.",
+  "There are several active contributors, albeit from one employer that uses Allura.",
+  "We want to improve the organizational diversity of the PMC.",
+  "The repository struggles to attract reviewers and release voters outside of the primary vendor contributor.",
+  "Some concern has been expressed of devs concentrated at 2-3 vendors.",
+]
+not = [
+  "The PMC and committer rosters span more than ten distinct organizations, and no single employer dominates the project.",
+  "PMC membership represents a healthy diversity of organizations.",
+  "One contributor changed employer.",
+  "We now have active contributors from 3 different companies contributing to the project.",
+  "The diversity of contributor employers continues to grow.",
+]
+
+[[theme]]
 id = "chair"
 label = "Change of chair"
 looks_for = "The chair stepping down, being replaced or being inactive, or the PMC choosing a new one."
