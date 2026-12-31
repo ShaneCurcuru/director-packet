@@ -348,11 +348,15 @@ def find_themes(pid: str, text: str) -> list[dict]:
     return out
 
 
-BOARD_HEADING = re.compile(
-    r"^[ \t#*=]*issues?[ \t]+(?:for|requiring|needing)[ \t]+(?:the[ \t]+)?board(?:['\u2019]s)?(?:[ \t]+attention)?"
-    r"[ \t*]*(?::|$)[ \t]*(.*)$",
-    re.I | re.M,
+_FOR_BOARD = (
+    r"issues?[ \t]+(?:for|requiring|needing)[ \t]+(?:the[ \t]+)?board(?:['\u2019]s)?(?:[ \t]+attention)?[ \t*]*"
 )
+# In this order: a heading of its own, one that runs on from the project status, then a plain "Issues".
+BOARD_HEADINGS = [
+    re.compile(rf"^[ \t#*=\u2022-]*{_FOR_BOARD}(?::|$)[ \t]*(.*)$", re.I | re.M),
+    re.compile(rf"(?<!\bno )(?<!\bany )\b{_FOR_BOARD}:[ \t]*(.*)$", re.I | re.M),
+    re.compile(r"^(?:##?[ \t]*(?:board-level )?issues[ \t]*(?::|$)|(?:board-level )?issues:)[ \t]*(.*)$", re.I | re.M),
+]
 
 
 def board_issue(text: str) -> dict | None:
@@ -361,7 +365,7 @@ def board_issue(text: str) -> dict | None:
     None if there is no such heading. Otherwise {raised, words}: ``raised`` is
     False when the words say there is nothing, as listed in phrases.toml.
     """
-    m = BOARD_HEADING.search(text)
+    m = next(filter(None, (h.search(text) for h in BOARD_HEADINGS)), None)
     if not m:
         return None
     lines = [m[1]]
@@ -372,7 +376,7 @@ def board_issue(text: str) -> dict | None:
             re.match(r"\s*#+ ?\S", line)
             or (line.strip() and re.fullmatch(r"\s*[=~-]{3,}\s*", under))
             or re.fullmatch(r"\s*[A-Z][A-Za-z /&]{2,40}:\s*", line)
-            or re.match(r"\s*(?:membership data|project (?:activity|status)|community health)\s*:", line, re.I)
+            or re.match(r"[\s-]*(?:membership data|project (?:activity|status)|community health)\s*(?::|$)", line, re.I)
         ):
             break
         if not re.fullmatch(r"\s*[=~-]{3,}\s*", line):
@@ -507,7 +511,7 @@ def new_sentences(newer: str, older: str) -> list[str]:
         w = words(s)
         if (
             len(w) >= 3
-            and not BOARD_HEADING.search(s)
+            and not BOARD_HEADINGS[0].search(s)
             and not any(2 * len(w & b) / (len(w) + len(b)) >= SAME_SENTENCE for b in before)
         ):
             out.append(s.lstrip("-*\u2022+ "))

@@ -27,7 +27,8 @@ must and must not match. Edit that file, run the tests, then run
 ## Issues raised for the Board
 
 We read the text under a heading such as "Issues for the Board" or "Issues
-requiring Board attention", up to the next heading. It counts as raised unless
+requiring Board attention", up to the next heading. The heading can also run on
+from the project status, or just say "Issues". It counts as raised unless
 it says there is nothing, for example "None", "N/A", "Not at this time" or "There
 are no issues requiring Board attention".
 
