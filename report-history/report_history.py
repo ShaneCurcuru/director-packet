@@ -550,6 +550,51 @@ def recurring(pid: str, reports: list[dict]) -> list[dict]:
     ]
 
 
+PLAN = re.compile(
+    r"\b(?:plan(?:s|ned|ning)?|hop(?:es?|ing)|expect(?:s|ed|ing)?|aim(?:s|ing)?|intend(?:s|ing)?|will|going to|should"
+    r"|work(?:ing)? (?:is|has|on|towards?|continues)|continues to work|prepar(?:e|ing|ation)|soon|upcoming"
+    r"|next (?:release|quarter|month)|in progress|under ?way)\b",
+    re.I,
+)
+ALREADY_OUT = re.compile(
+    r"\b(?:was|were|been|has|have|we|is) (?:now |just |successfully )?released\b"
+    r"|\bshipped\b|\bis (?:now )?out\b|\breleased (?:on|in)\b|\bafter (?:the )?release\b",
+    re.I,
+)
+_V = r"v?(\d+(?:\.\d+)+(?:[-.]?(?:alpha|beta|rc|m)[-.]?\d*)?)(?![\w.]*\d)"
+# Next to "release" or "version", so that "the next release will need Java 17.0" does not plan a 17.0.
+PLANNED_VERSION = re.compile(
+    rf"\b(?:releas(?:e|es|ing)|version|ship(?:ping)?)\b\W+(?:[\w-]+\W+){{0,3}}?{_V}|(?<![\w.]){_V}\W+(?:\w+\W+)?(?:release|version)\b",
+    re.I,
+)
+NOT_OURS = re.compile(
+    r"\b(?:java|jdk|jre|scala|spring|python|node|go|rust|kotlin|gradle|maven|to|than|on top of)\W+v?$"
+    r"|\b(?:requires?|supports?|drops?|dropping)\W+(?:\w+\W+)?v?$",
+    re.I,
+)
+PROMISE_REPORTS = 6  # how many of the newest reports to compare
+
+
+def promised_releases(reports: list[dict]) -> list[dict]:
+    """Versions that the newest report still plans to release, and that earlier ones planned too.
+    ``reports`` is newest first. Whether a version came out since is for the release catalog to say."""
+    seen = {}
+    for m in reports[:PROMISE_REPORTS]:
+        for s in sentences(m["text"]):
+            if PLAN.search(s) and re.search(r"\breleas|\bversion\b|\bship", s, re.I) and not ALREADY_OUT.search(s):
+                for x in PLANNED_VERSION.finditer(s):
+                    v = x[1] or x[2]
+                    if NOT_OURS.search(s[: x.start(1 if x[1] else 2)]):
+                        continue
+                    quote = {"date": m["date"], "quote": s.lstrip("-*\u2022+ ")[:400], "source": m["source"]}
+                    seen.setdefault(v.lower(), {}).setdefault(m["date"], quote)
+    return [
+        {"version": v, "of": len(reports[:PROMISE_REPORTS]), "reports": list(days.values())}
+        for v, days in seen.items()
+        if len(days) >= 2 and reports[0]["date"] in days
+    ]
+
+
 def parse_project(page: str) -> dict:
     """Everything this module keeps from one project's page."""
     start = page.find('<h2 id="reports"')
@@ -666,6 +711,7 @@ def build_output(
         "source": page_url,
         "meetings": out,
         "recurring": recurring(pid, filed),
+        "promised": promised_releases(filed),
         "changes": None
         if fresh is None
         else {
