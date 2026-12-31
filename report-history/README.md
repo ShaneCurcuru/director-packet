@@ -25,10 +25,14 @@ reports of the last 36 months.
 From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 report-history/report_history.py --project samza   # one project
+    python3 report-history/report_history.py --due             # all that are due at the next meeting
     python3 report-history/report_history.py                   # every project, about 20 minutes
 
 Run it once a month, after the Board publishes minutes. Later runs take about as long: an
 unchanged page is not sent again, but the wait of 4.8 seconds between pages stays.
+
+The first run, also for one project, reads the past year's minutes as well. That takes about a minute.
+The [Board calendar](https://www.apache.org/foundation/board/calendar.html) says which there are.
 
 ## Output
 
@@ -51,6 +55,7 @@ unchanged page is not sent again, but the wait of 4.8 seconds between pages stay
 | `meetings[].themes` | Concerns found by the phrases in `phrases.toml`, each with the sentence that matched |
 | `meetings[].stated_release` | The newest release the report names with a date |
 | `recurring` | Themes found in two or more of the four newest reports |
+| `promised` | Versions that the newest report still plans to release, if an earlier one of the six newest did too. Each has the sentence from every report. It does not say whether the version came out |
 | `changes` | Sentences in the newest report that are not in the one before it |
 | `follow_ups` | What a Director agreed to follow up, from the "outstanding action items" in the minutes of the past year: `owner`, `text`, `report` (the meeting whose report led to it), `status` in the Director's words (often empty), and the newest `minutes` that list it, with their `source`. Null if no minutes could be read |
 | `mysteries` | Dates in the four newest reports that cannot be right, for the page's "Parsing Mysteries": `what` is odd, the `text`, what we `did` about it, the `date` of the report and its `source`. Often empty |

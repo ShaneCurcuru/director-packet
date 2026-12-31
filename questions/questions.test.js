@@ -63,11 +63,42 @@ test("a project like Samza", () => {
     "open-decision", "no-new-pmc", "no-new-committer", "no-release", "quiet-dev-list"]);
 });
 
+test("a PMC addition that the report missed", () => {
+  const people = (...dates) => dates.map((date, i) => ({ name: `Person ${i}`, date }));
+  const row = (said, recent, text = "") => ask(healthy({ roster: { status: "ok", size: 9, last: recent[0], recent },
+    reports: { status: "ok", doc: { decisions: [], meetings: [filed("2026-10-21", "Ongoing", "ongoing", { text, last_pmc_addition: said && { name: "Kim", date: said } })] } },
+  })).evidence.find((r) => r.id === "stated-addition");
+  assert.equal(row("2025-01-10", people("2026-03-02", "2025-01-10", "2020-01-01")).status, "not-met");
+  assert.match(row("2025-01-10", people("2026-03-02", "2020-01-01")).found, /Person 0 joined on 2026-03-02/);
+  assert.equal(row("2025-01-10", people("2026-10-15", "2020-01-01")).status, "met"); // after the report was written
+  assert.equal(row("2025-01-10", people("2025-01-20", "2020-01-01")).status, "met"); // the same person, added days later
+  assert.equal(row("2024-12-18", people("2026-01-21", "2026-01-21")).status, "met"); // the PMC was set up that day
+  assert.equal(row("2025-01-10", people("2026-03-02", "2020-01-01"), "We welcomed Pérson\n0 to the PMC.").status, "met");
+  assert.equal(row(null, people("2026-03-02")).status, "unknown");
+  assert.equal(row("2026-02-31x", people("2026-03-02")).status, "unknown");
+});
+
 test("a dormant project that names its three PMC members", () => {
   const e = healthy();
   e.reports.doc.meetings = [filed("2026-10-21", "Dormant", "dormant",
     { text: "At least three PMC members remain available." })];
   assert.ok(!ids(e).includes("dormant-oversight"));
+});
+
+test("a release planned again and again, unless it came out", () => {
+  const plan = (n) => ({ version: "1.8.0", of: 6, reports: Array.from({ length: n }, (_, i) => ({ date: `2026-0${9 - i}-16`, quote: `We are preparing 1.8.0 (${i}).`, source: `r/${i}` })) });
+  const e = (promised, names = ["Foo 1.7.0"]) => {
+    const h = healthy();
+    h.reports.doc.promised = promised;
+    h.releases.all = names.map((name) => ({ name, date: "2026-05-01" }));
+    return h;
+  };
+  const row = (x) => ask(x).evidence.find((r) => r.id === "repeated-promise");
+  assert.equal(row(e([plan(3)])).status, "not-met");
+  assert.match(row(e([plan(3)])).found, /1\.8\.0 is planned in 3 of the 6 newest/);
+  assert.equal(row(e([plan(2)])).status, "met");
+  assert.equal(row(e([plan(3)], ["Foo 1.8"])).status, "met");
+  assert.equal(row(e(undefined)).status, "unknown");
 });
 
 test("missing evidence skips a rule and never reads as zero", () => {
@@ -76,6 +107,24 @@ test("missing evidence skips a rule and never reads as zero", () => {
   assert.deepEqual(questions, []);
   assert.equal(skipped.length, RULES.length);
   assert.deepEqual(ask({ today }).questions, []);
+});
+
+test("the numbers that the report template fills in do not name three PMC members", () => {
+  const e = healthy();
+  const text = `## Project Status:
+Current project status: Dormant
+
+## Membership Data:
+Apache Foo was founded 2023-07-16 (3 years ago)
+There are currently 54 committers and 22 PMC members in this project.
+The Committer-to-PMC ratio is roughly 7:3.
+
+## Community Health:
+`;
+  e.reports.doc.meetings = [filed("2026-10-21", "Dormant", "dormant", { text })];
+  assert.ok(ids(e).includes("dormant-oversight"));
+  e.reports.doc.meetings[0].text += "At least three PMC members remain available.";
+  assert.ok(!ids(e).includes("dormant-oversight"));
 });
 
 test("Board follow-ups are open until their status says otherwise", () => {
@@ -259,9 +308,46 @@ test("one reviewer", () => {
   assert.equal(label(healthy({ reviews: reviews(12, 1) }), "few-reviewers"), "not-met");
   assert.equal(label(healthy({ reviews: reviews(12, 4) }), "few-reviewers"), "met");
   assert.equal(label(healthy({ reviews: reviews(3, 1) }), "few-reviewers"), "unknown");
+  const bots = reviews(15, 1);
+  Object.assign(bots.doc, { by_people: 4, by_people_reviewed: 4 }); // as in Helix: the other 11 are Dependabot's
+  assert.equal(label(healthy({ reviews: bots }), "few-reviewers"), "unknown");
+});
+
+test("who merges, and whether anyone else looked", () => {
+  const merged = (merges) => healthy({ reviews: { status: "ok", doc: { merged: 40, read: 40, reviewed: 9, reviewers: 4, covers: { from: "a", to: "b" }, source: "https://g/", merges } } });
+  const label = (e, id) => ask(e).evidence.find((r) => r.id === id).status;
+  const one = merged({ by_people: 20, mergers: 3, mergers_for_half: 1, own: 15, own_unreviewed: 10 });
+  assert.equal(label(one, "few-mergers"), "not-met");
+  assert.equal(label(one, "unreviewed-merges"), "not-met");
+  const many = merged({ by_people: 20, mergers: 6, mergers_for_half: 2, own: 15, own_unreviewed: 9 });
+  assert.equal(label(many, "few-mergers"), "met");
+  assert.equal(label(many, "unreviewed-merges"), "met");
+  for (const e of [merged(undefined), merged({ by_people: 9, mergers: 1, mergers_for_half: 1, own: 9, own_unreviewed: 9 })])
+    for (const id of ["few-mergers", "unreviewed-merges"]) assert.equal(label(e, id), "unknown");
 });
 
 // --- The "scanning questions" page shows these texts, so they must keep up with the code. ---
+
+test("a dormant project is not asked, and a phrase is quoted next to the question", () => {
+  const e = (more, declared = ["Ongoing", "ongoing"], since = []) => healthy({ code: { status: "ok", commits: 50, committers: 2, absenceFactor: 1 },
+    reports: { status: "ok", doc: { decisions: [], meetings: [...since, filed("2026-10-21", ...declared, { last_committer_addition: { date: "2026-08-01" }, text: "Three PMC members are available.", ...more }), filed("2026-07-15", ...declared)] } } });
+  const row = (x) => ask(x).evidence.find((r) => r.id === "few-hands");
+  assert.deepEqual(ids(e({})), ["few-hands"]);
+  const admitted = e({ themes: [{ id: "few-people", quote: "We need more committers." }] });
+  assert.deepEqual(ids(admitted), ["few-hands"]); // a loose match must not hide anything
+  assert.match(ask(admitted).questions[0].because, /One person.* The 2026-10-21 report says: "We need more committers\."$/);
+  assert.equal(row(admitted).status, "not-met");
+  assert.deepEqual(ids(e({ themes: [{ id: "trademark", quote: "x" }] })), ["few-hands"]);
+  assert.equal(ids(e({}, ["Dormant", "dormant"])).includes("few-hands"), false);
+  assert.match(row(e({}, ["Dormant", "dormant"])).found, /One person.*"Dormant", so this is not asked/);
+  assert.equal(ids(e({}, ["Dormant", "dormant"], [missed("2026-11-18")])).includes("few-hands"), true);
+});
+
+test("a rule names only themes that exist", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const toml = await readFile(new URL("../report-history/phrases.toml", import.meta.url), "utf8");
+  for (const id of RULES.flatMap((r) => r.answeredBy?.themes ?? [])) assert.ok(toml.includes(`id = "${id}"`), id);
+});
 
 test("every rule explains itself", () => {
   for (const r of RULES) {

@@ -26,13 +26,18 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 import code_reviews as C
 
 TODAY = date(2026, 12, 26)
+NO_MERGES = {"mergers": {}, "self_merged": 0, "self_unreviewed": 0}
 
 
-def pull(author, *reviewers):
+def pull(author, *reviewers, by=None):
     def who(login):
         return {"login": login, "__typename": "Bot" if login.startswith("dep") else "User"}
 
-    return {"author": {"login": author}, "reviews": {"nodes": [{"author": who(r) if r else None} for r in reviewers]}}
+    return {
+        "author": who(author),
+        "mergedBy": by and who(by),
+        "reviews": {"nodes": [{"author": who(r) if r else None} for r in reviewers]},
+    }
 
 
 class Digest(unittest.TestCase):
@@ -45,7 +50,41 @@ class Digest(unittest.TestCase):
                 pull("bo", "ann", "kim"),
             ]
         )
-        self.assertEqual(got, {"merged_read": 4, "reviewed": 2, "reviewers": {"ann": 2, "kim": 1}})
+        self.assertEqual(
+            got,
+            {
+                "merged_read": 4,
+                "reviewed": 2,
+                "by_people": 4,
+                "by_people_reviewed": 2,
+                "reviewers": {"ann": 2, "kim": 1},
+                **NO_MERGES,
+            },
+        )
+
+    def test_merges(self):
+        got = C.digest(
+            [
+                pull("kim", "ann", by="kim"),  # their own, but reviewed
+                pull("kim", "dependabot", by="kim"),  # their own, and only a bot looked
+                pull("bo", by="ann"),
+                pull("dependabot", by="kim"),
+                pull("bo", by="dep-merger"),
+                pull("bo"),  # the account is gone
+            ]
+        )
+        self.assertEqual((got["mergers"], got["self_merged"], got["self_unreviewed"]), ({"kim": 2, "ann": 1}, 2, 1))
+        self.assertEqual((got["by_people"], got["by_people_reviewed"]), (5, 1))
+
+    def test_people_for_half(self):
+        for counts, want in [
+            ({}, 0),
+            ({"a": 1}, 1),
+            ({"a": 2, "b": 2}, 2),
+            ({"a": 3, "b": 2}, 1),
+            ({"a": 2, "b": 2, "c": 2}, 2),
+        ]:
+            self.assertEqual(C.people_for_half(C.Counter(counts)), want, counts)
 
     def test_months(self):
         self.assertEqual(C.full_months(date(2026, 2, 3)), ["2025-11", "2025-12", "2026-01"])
@@ -74,8 +113,11 @@ class Update(unittest.TestCase):
         return C.update_project("foo", self.dir, lambda url: self.metrics, ask, TODAY)
 
     def test_output(self):
-        doc = self.run_with([pull("kim", "ann"), pull("bo", "ann", "kim"), pull("bo")])
+        doc = self.run_with([pull("kim", "ann", by="ann"), pull("bo", "ann", "kim", by="bo"), pull("bo", by="bo")])
         self.assertEqual((doc["merged"], doc["reviewed"], doc["reviewers"], doc["busiest_share"]), (3, 2, 2, 1.0))
+        self.assertEqual(
+            doc["merges"], {"by_people": 3, "mergers": 2, "mergers_for_half": 1, "own": 2, "own_unreviewed": 1}
+        )
         self.assertEqual(doc["repos"], ["foo", "foo-site"])
         self.assertEqual(doc["status"], "ok")
         self.assertNotIn("ann", str(doc))  # the published file has numbers, not names
@@ -129,7 +171,7 @@ class Update(unittest.TestCase):
         cache = json.loads((self.dir / "_cache/foo.json").read_text())
         for problem in (KeyError("search"), IndexError("no rows"), IncompleteRead(b"{")):
             del cache["months"]["foo|2026-11"]
-            cache["months"]["foo|2026-10"] = {"merged": 1, "merged_read": 1, "reviewed": 1, "reviewers": {"ann": 1}}
+            cache["months"]["foo|2026-10"] = {"merged": 1, **C.digest([pull("kim", "ann")])}
             (self.dir / "_cache/foo.json").write_text(json.dumps(cache))
             with self.subTest(problem=problem):
                 doc = self.run_with(problem)

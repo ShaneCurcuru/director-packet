@@ -29,17 +29,19 @@ The web pages, with no build step and no packages. Start them with `python3 pack
 
 - `serve.py` shows the pages to this computer only. It puts the cache at `/cache/`, wherever it
   is on the disk, and fetches the live files of comdev-metrics into `/cache/metrics/`, one at a
-  time with the wait that projects.apache.org asks for. Another web server cannot replace it.
+  time with the wait that projects.apache.org asks for. It loads those of the next meeting ahead. Another web server cannot replace it.
   It starts the collector of a Refresh button, for one project and one at a time: see `Refresh` there.
   It answers only these pages, not other websites, and shows only the folders that they use.
   A new module's folder must be added to `COLLECTED` there.
-- `asf_access.py` and `cache_folder.py` are copies. Change the ones in `../access/`.
+- `asf_access.py`, `cache_folder.py` and `due_projects.py` are copies. Change the ones in `../access/`.
 - `sources.js` loads all data, and knows where it lives. Each source loads on its own, so
   one failure leaves the rest of the page working.
   In the same way, `part()` in `view.js` keeps one card that fails from taking the page with it.
-- `due.js` works out who is expected, from the reporting cycle in the public committee
-  list. New projects report monthly for three months. A project with no report at the
-  latest published meeting is added, though it may have reported since.
+- `due.js` works out who is expected. For the next meeting it takes this from Whimsy's
+  `committee-info.json`, which `serve.py` keeps beside the metrics. For later meetings, or without that
+  file, it uses the reporting cycle in the public committee list. New projects then report monthly for
+  three months, and a project with no report at the latest published meeting is added, though it may
+  have reported since.
 - `project.js`, `index.js`, `scanning.js` and `codeview.js` each build one page.
 - `header.js` builds the top of a project page, and has the names of all sources.
 - `passages.js` finds the lines of a report that a "See the report" link opens.

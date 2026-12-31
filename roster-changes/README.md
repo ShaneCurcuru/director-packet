@@ -24,6 +24,7 @@ left each PMC. Public data only.
 From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 roster-changes/roster_changes.py --project samza   # one project
+    python3 roster-changes/roster_changes.py --due             # all that are due at the next meeting
     python3 roster-changes/roster_changes.py                   # every project, about 20 minutes
 
 Run it once a month, after the Board publishes minutes, or more often to date departures

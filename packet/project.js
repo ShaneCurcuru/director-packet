@@ -84,7 +84,8 @@ function reviewFacts(e) {
   if (!r.merged) return `No pull requests merged from ${r.covers.from} to ${r.covers.to}.`;
   const sample = r.read < r.merged ? ` ${count(r.merged)} were merged in all.` : "";
   return `${counted(r.reviewers, "person", "people")} reviewed someone else's pull request from ${r.covers.from} to ${r.covers.to}, ${count(r.reviewers_of_two)} of them more than once. `
-    + `${count(r.reviewed)} of the ${count(r.read)} merged pull requests we read had such a review.${sample}`;
+    + `${count(r.reviewed)} of the ${count(r.read)} merged pull requests we read had such a review.${sample}`
+    + (r.merges?.by_people ? ` ${counted(r.merges.mergers, "person", "people")} merged ${count(r.merges.by_people)} pull requests written by people, and ${count(r.merges.own_unreviewed)} of those were merged by their own author without a review by anyone else.` : "");
 }
 
 function goodNews(e) {

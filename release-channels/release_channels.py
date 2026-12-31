@@ -46,6 +46,7 @@ from urllib.error import HTTPError
 
 from asf_access import Access, add_robots_option
 from cache_folder import add_cache_option, cache_folder
+from due_projects import add_due_option, due_projects
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -271,8 +272,10 @@ def update_project(pid: str, data_dir: Path, access: Access, get: dict, github, 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
-    ap.add_argument("--project", action="append", help="only this committee id (repeatable)")
-    ap.add_argument(
+    choice = ap.add_mutually_exclusive_group()
+    choice.add_argument("--project", action="append", help="only this committee id (repeatable)")
+    add_due_option(choice)
+    choice.add_argument(
         "--group", type=int, choices=(1, 2, 3), help="only projects on this reporting cycle: 1 is Jan, Apr, Jul, Oct"
     )
     add_cache_option(ap)
@@ -285,9 +288,11 @@ def main(argv=None) -> int:
     own = {name: Access(USER_AGENT, DELAYS, respect_disallow=args.respect_disallow) for name in REGISTRIES}
     get = {name: (lambda url, a=a: a.open(url).body) for name, a in own.items()}
     committees = {c["id"]: c for c in access.json(f"{METRICS}_cache/committees.json")}
-    wanted = args.project or [
-        i for i, c in sorted(committees.items()) if not args.group or c.get("reporting") == args.group
-    ]
+    wanted = args.project or (
+        due_projects(access.json, committees)
+        if args.due
+        else [i for i, c in sorted(committees.items()) if not args.group or c.get("reporting") == args.group]
+    )
     failed = 0
     for n, pid in enumerate(wanted, 1):
         if pid not in committees:

@@ -21,7 +21,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from email.message import Message
 from pathlib import Path
 from unittest import mock
@@ -664,7 +664,8 @@ class Web:
 
     def __init__(self, mails=(), releases=(("foo", "1.0.0", "2026-10-20"),), down=()):
         self.mails, self.releases, self.down, self.asked = list(mails), releases, down, []
-        self.bodies = {}
+        self.bodies, self.archived = {}, set()
+        self.files = {"artifact_path": "a.tgz", "signature_path": None, "checksum_path": "a.tgz.sha512"}
 
     def __call__(self, url):
         self.asked.append(url)
@@ -681,11 +682,9 @@ class Web:
                 "versions": [
                     {
                         "version": v,
-                        "status": "released",
+                        "status": "archived" if v in self.archived else "released",
                         "released": f"{d}T00:00:00Z",
-                        "artifacts": [
-                            {"artifact_path": "a.tgz", "signature_path": None, "checksum_path": "a.tgz.sha512"}
-                        ],
+                        "artifacts": [self.files],
                     }
                     for p, v, d in self.releases
                     if url.endswith(f"/{p}") and v != "gone"
@@ -695,8 +694,8 @@ class Web:
 
 
 class Projects(unittest.TestCase):
-    def run_one(self, web, data_dir, today=TODAY):
-        return R.update_project("foo", "Foo", listed(web.releases), data_dir, web, today, today)
+    def run_one(self, web, data_dir, today=TODAY, **options):
+        return R.update_project("foo", "Foo", listed(web.releases), data_dir, web, today, today, **options)
 
     def test_good_run(self):
         with tempfile.TemporaryDirectory() as d:
@@ -711,6 +710,7 @@ class Projects(unittest.TestCase):
                 {
                     "release": "foo 1.0.0",
                     "released": "2026-10-20",
+                    "checked": "2026-12-26",
                     "count": 1,
                     "files": ["a.tgz"],
                     "source": "https://release-catalog.apache.org/foo/1.0.0/",
@@ -804,17 +804,63 @@ class Projects(unittest.TestCase):
             R.fetch_votes(lambda u: {"emails": [], "hits": 3}, "foo.apache.org", TODAY, TODAY)
         self.assertEqual(web.asked, [])
 
-    def test_files_with_a_problem_are_read_again_the_next_day_only(self):
+    def reads(self, *runs, **files):
+        """How often each run, (today, recheck), asks for the files of one release."""
         with tempfile.TemporaryDirectory() as d:
-            for today, reads in ((date(2026, 12, 20), 1), (date(2026, 12, 20), 0), (date(2026, 12, 21), 1)):
+            counts = []
+            for today, recheck in runs:
                 web = Web()
-                self.run_one(web, Path(d), today)
+                web.files |= files
+                self.run_one(web, Path(d), today, recheck=recheck)
+                counts.append(sum("/api/catalog/" in u for u in web.asked))
+        return counts
+
+    def test_files_with_a_problem_are_read_again_after_some_weeks(self):
+        first, days = date(2026, 12, 1), R.RECHECK_DAYS
+        later = [(first + timedelta(days=n), days) for n in (0, days - 1, days, days + 1)]
+        self.assertEqual(self.reads(*later), [1, 0, 1, 0])
+
+    def test_a_refresh_of_one_project_leaves_known_problems_unless_told(self):
+        first, later = date(2026, 1, 1), date(2026, 12, 1)
+        self.assertEqual(self.reads((first, None), (later, None), (later, 0), (later, 0)), [1, 0, 1, 1])
+
+    def test_complete_files_are_never_read_again(self):
+        first, later = date(2025, 1, 1), date(2026, 12, 1)
+        self.assertEqual(self.reads((first, 20), (later, 20), (later, 1), signature_path="a.tgz.asc"), [1, 0, 0])
+
+    def test_a_release_that_only_the_catalog_calls_archived_is_looked_at_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            for today, reads in ((date(2026, 11, 1), 1), (date(2026, 12, 1), 1), (date(2026, 12, 2), 0)):
+                web = Web()
+                web.files["signature_path"] = "a.tgz.asc"
+                web.archived = {"1.0.0"} if today.month == 11 else set()
+                doc = self.run_one(web, Path(d), today)
                 self.assertEqual(sum("/api/catalog/" in u for u in web.asked), reads)
+        self.assertEqual(doc["files"]["releases"], 1)
+
+    def test_a_broken_answer_keeps_old_findings(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.run_one(Web(), Path(d), date(2026, 12, 20))
+            web = Web()
+            del web.files["checksum_path"]
+            doc = self.run_one(web, Path(d), recheck=0)
+        self.assertEqual((doc["files"]["status"], len(doc["files"]["no_signature"])), ("degraded", 1))
+
+    def test_a_new_release_shows_which_older_ones_are_archived(self):
+        with tempfile.TemporaryDirectory() as d:
+            first = self.run_one(Web(), Path(d), date(2026, 12, 20), recheck=None)
+            web = Web(releases=(("foo", "1.0.0", "2026-10-20"), ("foo", "1.1.0", "2026-12-25")))
+            web.archived = {"1.0.0"}
+            doc = self.run_one(web, Path(d), recheck=None)
+        self.assertEqual([f["release"] for f in first["files"]["no_signature"]], ["foo 1.0.0"])
+        self.assertEqual(
+            [(f["release"], f["checked"]) for f in doc["files"]["no_signature"]], [("foo 1.1.0", "2026-12-26")]
+        )
 
     def test_a_catalog_that_cannot_be_read_keeps_old_findings(self):
         with tempfile.TemporaryDirectory() as d:
             self.run_one(Web(), Path(d), date(2026, 12, 20))
-            doc = self.run_one(Web(down=["/api/catalog/"]), Path(d))
+            doc = self.run_one(Web(down=["/api/catalog/"]), Path(d), recheck=1)
         self.assertEqual(
             (doc["files"]["status"], doc["files"]["unread"], len(doc["files"]["no_signature"])), ("degraded", 0, 1)
         )
@@ -868,16 +914,12 @@ class AtrIndex(unittest.TestCase):
             row("samza", "1.8.0", "2023-01-13"),
             row("samza", "1.5.1", "2020-08-28", True),
         ]
+        self.owners = {"samza": "samza", "logging-flume-http": "logging"}
 
     def fetch(self, url):
         self.asked.append(url)
         if url.endswith("/api/projects/list"):
-            return {
-                "projects": [
-                    {"key": "samza", "committee_key": "samza"},
-                    {"key": "logging-flume-http", "committee_key": "logging"},
-                ]
-            }
+            return {"projects": [{"key": k, "committee_key": c} for k, c in self.owners.items()]}
         start = int(url.split("offset=")[1])
         return {"count": len(self.rows), "data": self.rows[start : start + 2]}
 
@@ -906,6 +948,60 @@ class AtrIndex(unittest.TestCase):
             R.atr_index(lambda u: {"count": 3, "data": []} if "offset=2" in u else whole(u), self.dir, TODAY)
         self.assertFalse((self.dir / "_cache/_atr.json").exists())
 
+    def later(self, days=1, **options):
+        """What a later day's run asks for, and what it finds."""
+        self.asked.clear()
+        got = R.atr_index(self.fetch, self.dir, TODAY + timedelta(days=days), **options)
+        return got, sum("/releases/list" in u for u in self.asked)
+
+    def test_a_later_day_reads_only_the_newest_releases(self):
+        R.atr_index(self.fetch, self.dir, TODAY)
+        self.rows.insert(
+            0, {**self.rows[1], "key": "samza-1.9.0", "version": "1.9.0", "released": "2026-12-27T00:00:00Z"}
+        )
+        got, pages = self.later()
+        self.assertEqual(pages, 1)
+        self.assertEqual([r[1] for r in got["samza"]["released"]], ["1.9.0", "1.8.0", "1.5.1"])
+        self.assertEqual(got["samza"]["current"], [("samza", "1.9.0"), ("samza", "1.8.0")])
+
+    def test_all_pages_are_read_when_the_number_does_not_fit(self):
+        R.atr_index(self.fetch, self.dir, TODAY)
+        removed = self.rows.pop()
+        got, pages = self.later()
+        self.assertEqual((pages, len(got["samza"]["released"])), (1, 1))
+        self.rows += [removed, {**removed, "key": "samza-1.5.0", "version": "1.5.0"}]
+        self.assertEqual(self.later(2)[1], 2)
+
+    def test_all_pages_are_read_now_and_then(self):
+        R.atr_index(self.fetch, self.dir, TODAY)
+        self.assertEqual([self.later(n)[1] for n in (R.WHOLE_DAYS - 1, R.WHOLE_DAYS, R.WHOLE_DAYS + 1)], [1, 2, 1])
+        self.assertEqual(self.later(2 * R.WHOLE_DAYS + 1, whole_days=R.WHOLE_DAYS_ONE)[1], 1)
+
+    def test_a_copy_from_before_this_was_whole(self):
+        R.atr_index(self.fetch, self.dir, TODAY)
+        path = self.dir / "_cache/_atr.json"
+        kept = json.loads(path.read_text())
+        del kept["whole"]
+        path.write_text(json.dumps(kept))
+        self.assertEqual(self.later()[1], 1)
+
+    def test_a_refresh_on_the_same_day_does_not_put_off_reading_all(self):
+        R.atr_index(self.fetch, self.dir, TODAY)
+        days = R.WHOLE_DAYS + 5
+        self.assertEqual(self.later(days, whole_days=R.WHOLE_DAYS_ONE)[1], 1)
+        self.assertEqual([self.later(days)[1], self.later(days)[1]], [2, 0])
+
+    def test_a_new_release_that_was_archived_is_not_current(self):
+        R.atr_index(self.fetch, self.dir, TODAY)
+        self.rows[1]["is_archived"] = True
+        self.assertEqual(self.later()[0]["samza"]["current"], [])
+
+    def test_a_component_can_move_to_another_committee(self):
+        self.owners["samza"] = "incubator"
+        R.atr_index(self.fetch, self.dir, TODAY)
+        self.owners["samza"] = "samza"
+        self.assertEqual(len(self.later()[0]["samza"]["released"]), 2)
+
     def test_a_vote_that_ended_in_atr_has_a_result(self):
         m = mail("2026-12-01", "[VOTE] Release Foo 3.0 RC1", "abc")
         source = R.thread_url(R.digest(m) or {})
@@ -916,6 +1012,25 @@ class AtrIndex(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
+    def test_what_each_command_reads_again(self):
+        index = mock.Mock(return_value={})
+        for options, whole_days, recheck in (
+            (["--project", "foo"], R.WHOLE_DAYS_ONE, None),
+            (["--project", "foo", "--recheck"], R.WHOLE_DAYS_ONE, 0),
+            (["--group", "1"], R.WHOLE_DAYS, R.RECHECK_DAYS),
+        ):
+            answer = [{"id": "foo", "name": "Apache Foo", "reporting": 1}]
+            with (
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch.object(R, "Access", return_value=mock.Mock(json=lambda url, a=answer: a)),
+                mock.patch.object(R, "atr_index", index),
+                mock.patch.object(R, "update_project", return_value={"status": "ok"}) as update,
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                R.main([*options, "--cache-dir", folder])
+            self.assertEqual((index.call_args.args[-1], update.call_args.args[-1]), (whole_days, recheck), options)
+
     def test_a_first_run_that_reads_nothing_ends_with_an_error_code(self):
         def answer(url):
             if url == R.COMMITTEES:

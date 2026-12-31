@@ -37,8 +37,9 @@ Then open <http://localhost:8000/packet/>, choose a meeting, and pick a project.
 "Scanning questions" page explains every check and links to its code.
 
 `serve.py` reads rosters, releases, and mailing list and code metrics from
-projects.apache.org as the pages need them, and again after 12 hours. The first
-pages take some seconds, because it waits between requests. It tries a failed download again after five
+projects.apache.org, and again after 12 hours. When it starts, it loads those of the projects due at
+the next meeting in the background, which takes some minutes, because it waits between requests. A page
+that you open meanwhile goes first, and takes some seconds. It tries a failed download again after five
 minutes, and marks an older copy as incomplete. The rest comes from the collectors below.
 The top of each project page shows which sources could be read (✓), are incomplete or still
 being read (?), or could not be read (✗). A check without its data says "Unknown".
@@ -52,13 +53,17 @@ Start with `report-history`, which feeds more checks than any other source. The 
 | `python3 report-history/report_history.py` | All projects | About 20 minutes |
 | `python3 roster-changes/roster_changes.py` | All projects | About 20 minutes |
 | `python3 site-links/site_links.py` | All projects | A few minutes |
-| `python3 list-activity/list_activity.py --group 1` | One reporting group | An hour or more the first time |
-| `python3 release-checks/release_checks.py --group 1` | One reporting group | An hour or more the first time |
-| `python3 release-channels/release_channels.py --group 1` | One reporting group. Needs a GitHub sign-in | About 20 minutes |
-| `python3 code-reviews/code_reviews.py --group 1` | One reporting group. Needs a GitHub sign-in | Depends on the number of pull requests |
+| `python3 list-activity/list_activity.py --due` | Projects due at the next meeting | An hour or more the first time |
+| `python3 release-checks/release_checks.py --due` | Projects due at the next meeting | An hour or more the first time |
+| `python3 release-channels/release_channels.py --due` | Projects due at the next meeting. Needs a GitHub sign-in | About 20 minutes |
+| `python3 code-reviews/code_reviews.py --due` | Projects due at the next meeting. Needs a GitHub sign-in | Depends on the number of pull requests |
 
-- Group 1 reports in January, April, July and October. Group 2 starts in February, and
-  group 3 in March. Without `--group`, these three collect every project.
+- `--due` works with all seven. It reads who is due from Whimsy's public `committee-info.json`: the
+  projects whose quarter it is, and those that are late, new or report every month. It is about the
+  next meeting only, and Whimsy's file can take some days to change after a meeting.
+- The last four also take `--group`, for one quarterly cycle without the others. Group 1 reports in
+  January, April, July and October. Group 2 starts in February, and group 3 in March.
+- Without `--due` or `--group`, a collector reads every project.
 - Four sections of a project page have a **Refresh** button, which runs the collector for that project:
   list mail, release votes and files, chair and roster, and Board reports. Do not press one
   while the same collector runs in a terminal or from a second `serve.py`, because both would write to
@@ -102,6 +107,7 @@ The checks use limits, such as five years with the same chair. To use your own, 
 | Reports, Board decisions, chair appointments | [Published Board minutes](https://www.apache.org/foundation/board/minutes/) | `report-history/`, `roster-changes/` |
 | Rosters, release dates, mailing list and code totals | [comdev-metrics](https://projects.apache.org/metrics/), which takes release dates from the [release catalog](https://release-catalog.apache.org/) | `packet/serve.py` |
 | Who joined or left a PMC | [Whimsy's public files](https://whimsy.apache.org/public/) | `roster-changes/` |
+| Who reports at the next meeting | Whimsy's `committee-info.json` | `packet/serve.py`, and collectors with `--due` |
 | Mail by people and by tools, PMC members seen, threads about the project's future | [Public list archives](https://lists.apache.org/) | `list-activity/` |
 | Release votes, signatures and checksums, usual gap between releases | [Apache Trusted Releases](https://releases.apache.org/) (ATR), and the list archives for votes | `release-checks/` |
 | Links on project websites | Whimsy's daily scan, and the homepages | `site-links/` |
@@ -142,6 +148,8 @@ These are rules for the ASF's own hosts. For a project website on another domain
 always obeyed in full. The waits are shared by everything that runs on one computer, so two
 collectors at once do not send requests faster.
 
+`access/due_projects.py` finds the projects for `--due`, and has copies in the same way.
+
 To change a rule, edit `access/asf_access.py` and run `python3 access/copy_to_modules.py`,
 because each module has its own copy. A new collector must use its `Access` class; the
 tests look for ones that do not.
@@ -150,7 +158,7 @@ tests look for ones that do not.
 
 Each folder can be tested, moved or replaced on its own, so that a team could take over just
 one. They share data files, not code. The exceptions are that `packet/` imports `questions.js`
-and `settings.js`, and that modules have copies of the two files in `access/`.
+and `settings.js`, and that modules have copies of the three files in `access/`.
 
 | Folder | What it does |
 | --- | --- |
@@ -164,7 +172,7 @@ and `settings.js`, and that modules have copies of the two files in `access/`.
 | [`site-links/`](site-links/README.md) | Checks the website links that ASF policy asks for |
 | [`code-reviews/`](code-reviews/README.md) | Counts code reviewers on GitHub |
 | [`release-channels/`](release-channels/README.md) | Lists versions published on GitHub, PyPI, npm and crates.io |
-| `access/` | The rules above, and the place of the cache, as code |
+| `access/` | The rules above, the place of the cache, and who is due, as code |
 | [`design/`](design/DESIGN.md) | Colors, type and layout. Evidence labels have [their own design](packet/evidence/DESIGN.md) |
 | [`upstream/`](upstream/README.md) | Fixes proposed to other ASF projects |
 

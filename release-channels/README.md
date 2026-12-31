@@ -24,6 +24,7 @@ crates.io, so that they can be compared with release votes.
 From the packet's top folder, with Python 3.14 or later and no packages:
 
     python3 release-channels/release_channels.py --project avro   # one project
+    python3 release-channels/release_channels.py --due            # all that are due at the next meeting
     python3 release-channels/release_channels.py --group 1        # all that report in Jan, Apr, Jul, Oct
     python3 release-channels/release_channels.py                  # every project
 

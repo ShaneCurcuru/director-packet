@@ -27,7 +27,8 @@ must and must not match. Edit that file, run the tests, then run
 ## Issues raised for the Board
 
 We read the text under a heading such as "Issues for the Board" or "Issues
-requiring Board attention", up to the next heading. It counts as raised unless
+requiring Board attention", up to the next heading. The heading can also run on
+from the project status, or just say "Issues". It counts as raised unless
 it says there is nothing, for example "None", "N/A", "Not at this time" or "There
 are no issues requiring Board attention".
 
@@ -44,6 +45,7 @@ the description and membership sections are left out.
 | Theme | What it looks for | Phrases, for example |
 | --- | --- | --- |
 | Too few active people | A shortage of committers, PMC members, reviewers or volunteers | "lack of active committers", "small number of maintainers", "need more reviewers", "struggle with committer bandwidth" |
+| Reliance on one company | The PMC saying that most of its people or work come from one company, or that it needs people from more | "developed mostly by two developers of the same company", "contributors are coming from the same company", "improve organizational diversity" |
 | Change of chair | The chair leaving, or the PMC choosing a new one | "new PMC chair", "chair has stepped down", "chair has not been active" |
 | Release held up | A release that is late, blocked or has nobody to manage it | "release has been delayed", "blocking the release", "need a release manager" |
 | Security reports waiting or piling up | Open or unpublished security issues, and the load from AI-written reports | "outstanding security issues", "CVEs were not published yet", "AI-generated reports" |
