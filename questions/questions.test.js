@@ -245,6 +245,27 @@ test("one reviewer", () => {
 
 // --- The "scanning questions" page shows these texts, so they must keep up with the code. ---
 
+test("a dormant project is not asked, and a phrase is quoted next to the question", () => {
+  const e = (more, declared = ["Ongoing", "ongoing"], since = []) => healthy({ code: { status: "ok", commits: 50, committers: 2, absenceFactor: 1 },
+    reports: { status: "ok", doc: { decisions: [], meetings: [...since, filed("2026-10-21", ...declared, { last_committer_addition: { date: "2026-08-01" }, text: "Three PMC members are available.", ...more }), filed("2026-07-15", ...declared)] } } });
+  const row = (x) => ask(x).evidence.find((r) => r.id === "few-hands");
+  assert.deepEqual(ids(e({})), ["few-hands"]);
+  const admitted = e({ themes: [{ id: "few-people", quote: "We need more committers." }] });
+  assert.deepEqual(ids(admitted), ["few-hands"]); // a loose match must not hide anything
+  assert.match(ask(admitted).questions[0].because, /One person.* The 2026-10-21 report says: "We need more committers\."$/);
+  assert.equal(row(admitted).status, "not-met");
+  assert.deepEqual(ids(e({ themes: [{ id: "trademark", quote: "x" }] })), ["few-hands"]);
+  assert.equal(ids(e({}, ["Dormant", "dormant"])).includes("few-hands"), false);
+  assert.match(row(e({}, ["Dormant", "dormant"])).found, /One person.*"Dormant", so this is not asked/);
+  assert.equal(ids(e({}, ["Dormant", "dormant"], [missed("2026-11-18")])).includes("few-hands"), true);
+});
+
+test("a rule names only themes that exist", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const toml = await readFile(new URL("../report-history/phrases.toml", import.meta.url), "utf8");
+  for (const id of RULES.flatMap((r) => r.answeredBy?.themes ?? [])) assert.ok(toml.includes(`id = "${id}"`), id);
+});
+
 test("every rule explains itself", () => {
   for (const r of RULES) {
     assert.ok(r.asks?.length, `${r.id} needs asks: the questions it can raise`);
