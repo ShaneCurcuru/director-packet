@@ -16,7 +16,7 @@ limitations under the License.
 
 # Your settings
 
-Your own limits, and where collected data is kept, go in `my-settings.json`.
+Your own limits, where collected data is kept, and your local mail folders go in `my-settings.json`.
 
 ## Limits
 
@@ -52,6 +52,27 @@ It goes in `cache/` in the packet's top folder, unless you name another folder:
 - Nothing is moved for you. Move the old folder, or the collectors start from nothing.
 - If the file cannot be read, they stop and say so, and do not write data somewhere else.
 
+## Mailing lists on your computer
+
+If you keep public lists in Maildir folders, collectors can read finished months and single mails there:
+
+    {
+      "mail": {
+        "archive": "~/mail/asf",
+        "folders": { "dev@httpd.apache.org": "~/mail/httpd-dev" },
+        "public-folders": ["general@incubator.apache.org"],
+        "private-folders": ["dev@example.apache.org"]
+      }
+    }
+
+- `archive` is a folder with a Maildir for each list in it, named after the list's address.
+  [`mail-archive/`](../mail-archive/README.md) can fill it. Keep it outside the packet and its cache.
+- `folders` is for a list that you keep somewhere else.
+- `public-folders` and `private-folders` take addresses of lists, or names of folders, but not paths. They overrule the packet's own rules on which lists are
+  private. A list in both is private. The packet does not open a private folder. The rules are in
+  [mail-archive/README.md](../mail-archive/README.md#public-or-private).
+- All four are optional. Collectors stop if something here is not right, rather than guess what is private.
+
 ## Good to know
 
 - `my-settings.json` is yours, and is not part of the packet. Copying a new version over this
@@ -64,7 +85,8 @@ It goes in `cache/` in the packet's top folder, unless you name another folder:
 
 ## For developers
 
-`settings.js` checks the limits; `access/cache_folder.py` reads `cacheDir`. `settings.js` knows nothing about the questions: it is given the list of
+`settings.js` checks the limits; `access/cache_folder.py` reads `cacheDir`, and
+`access/mail_source.py` reads `mail`. `settings.js` knows nothing about the questions: it is given the list of
 limits. To add a limit, see [questions/README.md](../questions/README.md). A new kind of
 setting gets its own key next to `limits`.
 

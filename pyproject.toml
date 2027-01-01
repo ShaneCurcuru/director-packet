@@ -37,6 +37,7 @@ testpaths = [
   "access",
   "code-reviews",
   "list-activity",
+  "mail-archive",
   "packet",
   "release-channels",
   "release-checks",

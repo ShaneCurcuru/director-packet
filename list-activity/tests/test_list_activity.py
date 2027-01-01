@@ -18,11 +18,13 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import list_activity as L
+from mail_source import MailSettings
 
 TODAY = date(2026, 12, 26)
 ROSTER = {
@@ -197,7 +199,7 @@ class Update(unittest.TestCase):
             mails = months.get(url.split("d=")[1], [])
             return {"emails": mails or {}, "hits": len(mails), "active_months": {m: len(v) for m, v in months.items()}}
 
-        return L.update_project("foo", ROSTER, ARCHIVE, self.dir, fetch, today)
+        return L.update_project("foo", ROSTER, ARCHIVE, self.dir, L.MailSource(fetch), today)
 
     def test_counts_and_people(self):
         doc = self.run_with(
@@ -255,11 +257,39 @@ class Update(unittest.TestCase):
         self.assertIsNone(self.run_with(OSError("down")))
         self.assertFalse((self.dir / "foo.json").exists())
 
-    def test_a_cut_off_answer_is_an_error(self):
-        with self.assertRaises(ValueError):
-            L.fetch_month(
-                lambda u: {"emails": [mail("K <k>")], "hits": 2, "active_months": {}}, "dev", "foo", "2026-11"
+    def test_a_finished_month_comes_from_a_local_folder(self):
+        folder = self.dir / "mail/dev@foo.apache.org/cur"
+        folder.mkdir(parents=True)
+        (folder / "1").write_text(
+            "From: Kim Lee <kim@x.org>\nSubject: Hi\nDate: Mon, 30 Nov 2026 10:00:00 +0000\n"
+            "Message-ID: <a@x>\nList-Id: <dev.foo.apache.org>\n\nsecret\n"
+        )
+        asked = []
+
+        def fetch(url):
+            asked.append(url)
+            return {"emails": {}, "active_months": {"2026-11": 1}}
+
+        answer = {"lists": ARCHIVE}
+        committee = [{"id": "foo", "name": "Apache Foo", "roster": {}}]
+        with (
+            mock.patch.object(L, "mail_settings", return_value=MailSettings(archive=self.dir / "mail")),
+            mock.patch.object(L, "Access") as access,
+            mock.patch.object(L, "datetime", wraps=L.datetime) as clock,
+        ):
+            clock.now.return_value = datetime(2026, 12, 26, tzinfo=UTC)
+            access.return_value.json = lambda url: (
+                committee if url == L.COMMITTEES else answer if "preferences" in url else fetch(url)
             )
+            self.assertEqual(L.main(["--project", "foo", "--cache-dir", str(self.dir)]), 0)
+        doc = json.loads((self.dir / "list-activity/foo.json").read_text())
+        self.assertEqual(len(asked), 1)  # this month
+        self.assertEqual((doc["by_month"]["2026-11"]["people"], doc["last_person"]["date"]), (1, "2026-11-30"))
+        self.assertEqual(
+            doc["last_person"]["source"], "https://lists.apache.org/thread/%3Ca%40x%3E?%3Cdev.foo.apache.org%3E"
+        )
+        text = (self.dir / "list-activity/_cache/foo.json").read_text()
+        self.assertNotRegex(text, "secret|kim@x")
 
     def test_no_dev_mail_at_all(self):
         doc = self.run_with({})

@@ -87,5 +87,5 @@ test("the example can be used as it is, and your own file is not in the packet",
 });
 
 test("the place of the cache is a known setting, for the Python side", () => {
-  assert.deepEqual(readSettings({ cacheDir: "~/asf-cache" }, LIMITS).problems, []);
+  assert.deepEqual(readSettings({ cacheDir: "~/asf-cache", mail: { archive: "~/mail" } }, LIMITS).problems, []);
 });

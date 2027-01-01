@@ -17,7 +17,6 @@ import shutil
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FILES = ("asf_access.py", "cache_folder.py", "due_projects.py")
 COLLECTORS = (
     "report-history",
     "list-activity",
@@ -27,10 +26,16 @@ COLLECTORS = (
     "release-channels",
     "site-links",
 )
-MODULES = (*COLLECTORS, "packet")  # packet/serve.py also reads apache.org, and the cache
+MODULES = (*COLLECTORS, "packet", "mail-archive")  # packet/serve.py also reads apache.org, and the cache
+COPIES = {
+    "asf_access.py": MODULES,
+    "cache_folder.py": MODULES,
+    "due_projects.py": (*COLLECTORS, "packet"),
+    "mail_source.py": ("list-activity", "release-checks", "mail-archive"),
+}
 
 if __name__ == "__main__":
-    for module in MODULES:
-        for file in FILES:
+    for file, modules in COPIES.items():
+        for module in modules:
             shutil.copyfile(HERE / file, HERE.parent / module / file)
             print(f"{module}/{file}")

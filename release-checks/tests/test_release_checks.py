@@ -627,12 +627,12 @@ class Counting(unittest.TestCase):
         kept = [m for m in map(R.digest, [mail("2026-08-26", self.CALL, "call"), *mails]) if m]
         opened = []
 
-        def fetch(url):
-            opened.append(url.partition("id=")[2])
+        def read(m):
+            opened.append(m["id"])
             return {"body": (whole or {}).get(opened[-1], ""), "from_raw": (raw or {}).get(opened[-1])}
 
         released = [("foo", "1.0.0", "2026-08-30", None, None)]
-        R.read_votes_in_full(kept, "foo", released, TODAY, TODAY, PMC, fetch)
+        R.read_votes_in_full(kept, "foo", released, TODAY, TODAY, PMC, read)
         got = R.find_votes(kept, "foo", released, TODAY, TODAY, PMC)[0]
         return got["plus_ones"], got["hours"], opened
 
@@ -737,9 +737,9 @@ class Counting(unittest.TestCase):
         self.assertEqual(self.count(result, whole={"end": signed})[0]["members"], ["Ann B. Ó Neill", "Robin Ray"])
 
     def test_a_vote_far_down_in_a_mail_is_read_in_full(self):
-        got, _, opened = self.count(self.reply("Ann Neill", "I checked"), whole={"Ann%20Neill": "I checked\n+1"})
+        got, _, opened = self.count(self.reply("Ann Neill", "I checked"), whole={"Ann Neill": "I checked\n+1"})
         self.assertEqual(got["members"], ["Ann B. Ó Neill"])
-        self.assertIn("Ann%20Neill", opened)
+        self.assertIn("Ann Neill", opened)
 
     def test_nothing_is_opened_when_three_votes_are_plain(self):
         got, _, opened = self.count(*map(self.reply, ("Ann Neill", "Robin Ray", "Kim Lee")))
@@ -1090,6 +1090,24 @@ class Projects(unittest.TestCase):
         self.assertEqual([x["votes"]["list"][0]["state"] for x in (first, second)], ["result", "result"])
         self.assertFalse([u for u in web.asked if "email.lua" in u])
 
+    def test_a_mail_is_read_in_full_from_a_local_folder(self):
+        web = Web([mail("2026-10-11", "[VOTE] 9.0.0 RC1", "a"), mail("2026-10-15", "Re: [VOTE] 9.0.0 RC1", "b", "a")])
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d, "dev@foo.apache.org/cur")
+            folder.mkdir(parents=True)
+            for mid, text in (("a", "Please vote"), ("b", "Hello all\n\nThe vote has passed.")):
+                (folder / mid).write_text(
+                    f"From: Kim Lee <kim@apache.org>\nDate: Mon, 12 Oct 2026 10:00:00 +0000\nMessage-ID: <{mid}>\n"
+                    f"List-Id: <dev.foo.apache.org>\n\n{text}\n"
+                )
+            source = R.MailSource(web, R.mail_settings(Path(d))._replace(archive=Path(d)))
+            doc = self.run_one(web, Path(d), mail=source)
+            cache = Path(d, "_cache/foo.json").read_text()
+        self.assertEqual(doc["votes"]["list"][0]["state"], "result")
+        self.assertFalse([u for u in web.asked if "email.lua" in u])
+        self.assertIn('"asf_id": "kim"', cache)
+        self.assertNotRegex(cache, "kim@|has passed")
+
     def test_a_vote_whose_mails_could_not_be_read_marks_the_part(self):
         web = Web(
             [mail("2026-10-11", "[VOTE] 9.0.0 RC1", "a"), mail("2026-10-15", "Re: [VOTE] 9.0.0 RC1", "b", "a")],
@@ -1101,7 +1119,7 @@ class Projects(unittest.TestCase):
     def test_cut_off_answers_are_errors(self):
         web = Web()
         with self.assertRaises(ValueError):
-            R.fetch_votes(lambda u: {"emails": [], "hits": 3}, "foo.apache.org", TODAY, TODAY)
+            R.fetch_votes(R.MailSource(lambda u: {"emails": [], "hits": 3}), "foo.apache.org", TODAY, TODAY)
         self.assertEqual(web.asked, [])
 
     def reads(self, *runs, **files):
@@ -1304,7 +1322,7 @@ class AtrIndex(unittest.TestCase):
 
     def test_a_vote_that_ended_in_atr_has_a_result(self):
         m = mail("2026-12-01", "[VOTE] Release Foo 3.0 RC1", "abc")
-        source = R.thread_url(R.digest(m) or {})
+        source = R.thread_url((R.digest(m) or {"id": ""})["id"])
         plain = votes([m], [("foo", "3.0", "2026-12-05", None, None)])[0]
         self.assertEqual(plain["state"], "published")
         got = votes([m], [("foo", "3.0", "2026-12-05", "2026-12-04", source)])[0]
@@ -1320,16 +1338,19 @@ class Run(unittest.TestCase):
             (["--group", "1"], R.WHOLE_DAYS, R.RECHECK_DAYS),
         ):
             answer = [{"id": "foo", "name": "Apache Foo", "reporting": 1}]
+            mine = R.MailSource(None).settings._replace(private=frozenset(["dev@foo.apache.org"]))
             with (
                 tempfile.TemporaryDirectory() as folder,
                 mock.patch.object(R, "Access", return_value=mock.Mock(json=lambda url, a=answer: a)),
                 mock.patch.object(R, "atr_index", index),
+                mock.patch.object(R, "mail_settings", return_value=mine),
                 mock.patch.object(R, "update_project", return_value={"status": "ok"}) as update,
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()),
             ):
                 R.main([*options, "--cache-dir", folder])
-            self.assertEqual((index.call_args.args[-1], update.call_args.args[-1]), (whole_days, recheck), options)
+            self.assertIs(update.call_args.args[-1].settings, mine)
+            self.assertEqual((index.call_args.args[-1], update.call_args.args[-2]), (whole_days, recheck), options)
 
     def test_a_first_run_that_reads_nothing_ends_with_an_error_code(self):
         def answer(url):

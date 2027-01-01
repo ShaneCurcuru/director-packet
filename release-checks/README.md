@@ -48,7 +48,7 @@ one every 8.64 seconds:
 | What | Where |
 | --- | --- |
 | Release dates and files, and votes held in ATR | The [ATR API](https://releases.apache.org/docs/reference-api-cli#api-endpoints): `/api/projects/list`, `/api/releases/list`, `/api/catalog/project/<component>` |
-| All other release votes | Public list archives, <https://lists.apache.org/>. ATR has no record of votes held only by mail, or that never led to a release |
+| All other release votes | Public list archives, <https://lists.apache.org/>. ATR has no record of votes held only by mail, or that never led to a release. Mails that must be read in full come from a [local folder](../settings/README.md#mailing-lists-on-your-computer) if you keep that list |
 | Members of each PMC, and their names | LDAP, as [Whimsy](https://whimsy.apache.org/public/) publishes it: `public_ldap_projects.json` and `public_ldap_people.json` |
 | When they joined | Whimsy's `committee-info.json`. LDAP has no join dates |
 | List of committees | comdev-metrics, <https://projects.apache.org/metrics/> |
