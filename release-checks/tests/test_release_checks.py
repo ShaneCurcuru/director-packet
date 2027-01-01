@@ -1090,6 +1090,24 @@ class Projects(unittest.TestCase):
         self.assertEqual([x["votes"]["list"][0]["state"] for x in (first, second)], ["result", "result"])
         self.assertFalse([u for u in web.asked if "email.lua" in u])
 
+    def test_a_mail_is_read_in_full_from_a_local_folder(self):
+        web = Web([mail("2026-10-11", "[VOTE] 9.0.0 RC1", "a"), mail("2026-10-15", "Re: [VOTE] 9.0.0 RC1", "b", "a")])
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d, "dev@foo.apache.org/cur")
+            folder.mkdir(parents=True)
+            for mid, text in (("a", "Please vote"), ("b", "Hello all\n\nThe vote has passed.")):
+                (folder / mid).write_text(
+                    f"From: Kim Lee <kim@apache.org>\nDate: Mon, 12 Oct 2026 10:00:00 +0000\nMessage-ID: <{mid}>\n"
+                    f"List-Id: <dev.foo.apache.org>\n\n{text}\n"
+                )
+            source = R.MailSource(web, R.mail_settings(Path(d))._replace(archive=Path(d)))
+            doc = self.run_one(web, Path(d), mail=source)
+            cache = Path(d, "_cache/foo.json").read_text()
+        self.assertEqual(doc["votes"]["list"][0]["state"], "result")
+        self.assertFalse([u for u in web.asked if "email.lua" in u])
+        self.assertIn('"asf_id": "kim"', cache)
+        self.assertNotRegex(cache, "kim@|has passed")
+
     def test_a_vote_whose_mails_could_not_be_read_marks_the_part(self):
         web = Web(
             [mail("2026-10-11", "[VOTE] 9.0.0 RC1", "a"), mail("2026-10-15", "Re: [VOTE] 9.0.0 RC1", "b", "a")],
@@ -1320,15 +1338,18 @@ class Run(unittest.TestCase):
             (["--group", "1"], R.WHOLE_DAYS, R.RECHECK_DAYS),
         ):
             answer = [{"id": "foo", "name": "Apache Foo", "reporting": 1}]
+            mine = R.MailSource(None).settings._replace(private=frozenset(["dev@foo.apache.org"]))
             with (
                 tempfile.TemporaryDirectory() as folder,
                 mock.patch.object(R, "Access", return_value=mock.Mock(json=lambda url, a=answer: a)),
                 mock.patch.object(R, "atr_index", index),
+                mock.patch.object(R, "mail_settings", return_value=mine),
                 mock.patch.object(R, "update_project", return_value={"status": "ok"}) as update,
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()),
             ):
                 R.main([*options, "--cache-dir", folder])
+            self.assertIs(update.call_args.args[-1].settings, mine)
             self.assertEqual((index.call_args.args[-1], update.call_args.args[-2]), (whole_days, recheck), options)
 
     def test_a_first_run_that_reads_nothing_ends_with_an_error_code(self):

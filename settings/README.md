@@ -68,8 +68,8 @@ If you keep public lists in Maildir folders, collectors can read finished months
 - `archive` is a folder with a Maildir for each list in it, named after the list's address.
   [`mail-archive/`](../mail-archive/README.md) can fill it. Keep it outside the packet and its cache.
 - `folders` is for a list that you keep somewhere else.
-- `public-folders` and `private-folders` overrule the packet's own rules on which lists are private. A list
-  in both is private. The packet does not open a private folder. The rules are in
+- `public-folders` and `private-folders` take addresses of lists, or names of folders, but not paths. They overrule the packet's own rules on which lists are
+  private. A list in both is private. The packet does not open a private folder. The rules are in
   [mail-archive/README.md](../mail-archive/README.md#public-or-private).
 - All four are optional. Collectors stop if something here is not right, rather than guess what is private.
 

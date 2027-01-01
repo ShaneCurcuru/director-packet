@@ -50,6 +50,7 @@ from datetime import UTC, datetime
 from email.parser import BytesHeaderParser
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 
 from asf_access import Access, add_robots_option
@@ -65,6 +66,7 @@ USER_AGENT = "asf-mail-archive/0.1"
 LOCK_FILE = ".quincy.lock"
 STATE_VERSION = 1
 DOWNLOADS = 2  # tries for a month that arrives cut off
+FAILURES = 3  # months in a row that cannot be read, before a list is left for later
 ADDRESS = re.compile(r"[a-z0-9][\w.+-]*@(?:[a-z0-9-]+\.)*apache\.org")
 MONTH = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])")
 
@@ -114,9 +116,19 @@ def sent(raw: bytes) -> float | None:
     return when if 0 < when < 32503680000 else None  # 1970 to 3000
 
 
-def months_to_read(counts: dict[str, int], done: dict[str, dict], since: str, until: str) -> list[str]:
-    """Months that are new, or that had another number of mails last time."""
-    return [m for m, n in sorted(counts.items()) if n and since <= m <= until and done.get(m, {}).get("expected") != n]
+def months_to_read(counts: dict[str, int], done: dict[str, dict], since: str, until: str, always: str) -> list[str]:
+    """Months that are new, that had another number of mails last time, or from ``always`` on: in a recent
+    month, one mail can be added and another removed."""
+    return [
+        m
+        for m, n in sorted(counts.items())
+        if n and since <= m <= until and (m >= always or done.get(m, {}).get("expected") != n)
+    ]
+
+
+def month_before(today: str) -> str:
+    year, month = int(today[:4]), int(today[5:7])
+    return f"{year}-{month - 1:02d}" if month > 1 else f"{year - 1}-12"
 
 
 # --- The folder of one list ---
@@ -235,32 +247,44 @@ def read_month(access: Access, address: str, month: str) -> list[bytes]:
 # --- A run ---
 
 
-def update(access: Access, root: Path, address: str, since: str, until: str, today: str, dry_run=False) -> bool:
+def update(
+    access: Access, root: Path, address: str, since: str, until: str, today: str, dry_run=False, refresh=False
+) -> bool:
     """Bring one list up to date. Prints counts only, never text or a sender. False if it is not finished."""
+    always = since if refresh else month_before(today)
+    failed = []
     try:
         counts = month_counts(access, address, today)
         if dry_run:
-            todo = months_to_read(counts, read_state(root / address, address), since, until)
+            todo = months_to_read(counts, read_state(root / address, address), since, until, always)
             print(f"{address}: {len(todo)} months to read, with {sum(counts[m] for m in todo)} mails")
             return True
         with Maildir(root, address) as folder:
-            todo, new, short = months_to_read(counts, folder.months, since, until), 0, []
+            todo, new = months_to_read(counts, folder.months, since, until, always), 0
             for n, month in enumerate(todo, 1):
-                mails = read_month(access, address, month)
+                try:
+                    mails = read_month(access, address, month)
+                except (HTTPError, ValueError) as e:  # this month only. Any other error ends the run
+                    print(f"{n}/{len(todo)} {address} {month}: {e}", file=sys.stderr)
+                    failed.append(month)
+                    if failed[-FAILURES:] == todo[max(0, n - FAILURES) : n] and len(failed) >= FAILURES:
+                        raise ValueError(f"{FAILURES} months in a row could not be read") from e
+                    continue
                 added = sum(map(folder.add, mails))
                 stored = len(set(map(mark, mails)))
                 folder.finish(month, counts[month], stored)
                 new += added
-                if stored < counts[month]:
-                    short.append(month)
                 print(f"{n}/{len(todo)} {address} {month}: {stored} of {counts[month]} mails, {added} new", flush=True)
+            short = sorted(m for m, v in folder.months.items() if not v["complete"])
     except (OSError, ValueError) as e:
         print(f"{address}: {e}. Run this again later to go on.", file=sys.stderr)
         return False
-    print(f"{address}: {len(todo)} months read, {new} new mails")
+    print(f"{address}: {len(todo) - len(failed)} months read, {new} new mails")
     if short:
-        print(f"{address}: the archive sent fewer mails than it counts for {', '.join(short)}")
-    return True
+        print(f"{address}: the archive sent fewer mails than it counts for {', '.join(short)}. --refresh tries again")
+    if failed:
+        print(f"{address}: not read: {', '.join(failed)}. Run this again later.", file=sys.stderr)
+    return not failed
 
 
 def archive_root(chosen: Path | None, configured: Path | None, closed: tuple[Path, ...]) -> Path:
@@ -271,9 +295,14 @@ def archive_root(chosen: Path | None, configured: Path | None, closed: tuple[Pat
             'Say where the mail goes: set "archive" under "mail" in settings/my-settings.json, '
             "or add --archive FOLDER. See settings/README.md."
         )
-    if any(root.is_relative_to(c) for c in closed):
-        raise SystemExit("The mail archive must be outside the packet and its cache: mail has people's addresses.")
+    stay_out(root, closed)
     return root
+
+
+def stay_out(folder: Path, closed: tuple[Path, ...]) -> None:
+    for path in (folder, folder / "cur", folder / "tmp"):
+        if any(path.resolve().is_relative_to(c) for c in closed):
+            raise SystemExit("The mail archive must be outside the packet and its cache: mail has people's addresses.")
 
 
 def archived(root: Path) -> list[str]:
@@ -292,12 +321,14 @@ def main(argv=None) -> int:
     ap.add_argument("list", nargs="*", help="address of a public list. Without one: all lists already in the archive")
     ap.add_argument("--since", type=month, default="0000-01", metavar="YYYY-MM", help="leave out earlier months")
     ap.add_argument("--until", type=month, default="9999-12", metavar="YYYY-MM", help="leave out later months")
+    ap.add_argument("--refresh", action="store_true", help="read all months again, also those that did not change")
     ap.add_argument("--dry-run", action="store_true", help="say how much there is to read, and write nothing")
     ap.add_argument("--archive", type=Path, metavar="FOLDER", help='instead of "archive" in the settings')
     add_robots_option(ap)
     args = ap.parse_args(argv)
     settings = mail_settings()
-    root = archive_root(args.archive, settings.archive, (TOP, cache_root()))
+    closed = (TOP, cache_root())
+    root = archive_root(args.archive, settings.archive, closed)
     named = list(dict.fromkeys(map(plain, args.list)))
     if wrong := [a for a in named if not ADDRESS.fullmatch(a)]:
         raise SystemExit(f"Not the address of an ASF list: {', '.join(wrong)}")
@@ -308,9 +339,14 @@ def main(argv=None) -> int:
         print(f"{left} left out as private. See the rules in mail-archive/README.md.", file=sys.stderr)
     if not lists:
         raise SystemExit("The archive has no list yet. Name one, such as dev@fineract.apache.org.")
+    for address in allowed:
+        stay_out(root / address, closed)
     access = Access(USER_AGENT, timeout=180, respect_disallow=args.respect_disallow)
     today = datetime.now(UTC).date().isoformat()
-    done = [update(access, root, a, args.since, args.until, today, args.dry_run) for a in allowed]
+    done = [
+        update(access, root, a, args.since, args.until, today, dry_run=args.dry_run, refresh=args.refresh)
+        for a in allowed
+    ]
     return 0 if all(done) and not (named and left) else 1
 
 

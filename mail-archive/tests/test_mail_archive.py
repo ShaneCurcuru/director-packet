@@ -24,7 +24,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mail_archive as A
-from asf_access import Answer
+from asf_access import Answer, NotAllowedError
 from mail_source import MailSettings, MailSource
 
 DEV = "dev@foo.apache.org"
@@ -81,7 +81,7 @@ class Run(unittest.TestCase):
     def update(self, web, since="0000-00", until="9999-99", **options):
         self.out = io.StringIO()
         with contextlib.redirect_stdout(self.out), contextlib.redirect_stderr(self.out):
-            return A.update(web, self.root, DEV, since, until, "2026-12-27", **options)
+            return A.update(web, self.root, DEV, since, until, "2027-01-27", **options)
 
     def files(self):
         return sorted((self.root / DEV / "cur").iterdir())
@@ -111,21 +111,44 @@ class Run(unittest.TestCase):
         self.assertEqual(source.full("", "<2@x>", "dev", "foo.apache.org")["body"], "Hello\n")
 
     def test_an_archive_made_by_quincy_goes_on(self):
+        """The file name and the state file must stay as quincy makes them, or it would store each mail twice."""
         self.update(Web({"2026-10": mbox(raw(1))}))
+        self.assertRegex(self.files()[0].name, r"^1796032801\.Q0d286b77ff44a552500d8cb7887b3e60\.[\w-]+:2,S$")
         state = json.loads((self.root / DEV / A.STATE_FILE).read_text())
         month = {"expected": 1, "stored": 1, "complete": True}
         self.assertEqual(state, {"version": 1, "list": DEV, "format": "maildir", "months": {"2026-10": month}})
 
     def test_a_stopped_run_goes_on(self):
-        web = Web({"2026-10": mbox(raw(1)), "2026-11": mbox(raw(2))[:-4]})
-        self.assertFalse(self.update(web))
-        self.assertEqual(len(web.asked), 1 + 1 + A.DOWNLOADS)
-        web = Web({"2026-10": mbox(raw(1)), "2026-11": mbox(raw(2))})
+        whole = {f"2026-{m:02d}": mbox(raw(m)) for m in range(1, 8)}
+        web = Web({**whole, "2026-02": mbox(raw(2))[:-4]})
+        self.assertFalse(self.update(web))  # one month is cut off, and the others are read
+        self.assertEqual((len(web.asked), len(self.files())), (1 + 6 + A.DOWNLOADS, 6))
+        web = Web(whole)
         self.assertTrue(self.update(web))
-        self.assertEqual((len(web.asked), len(self.files())), (2, 2))
+        self.assertEqual((len(web.asked), len(self.files())), (2, 7))
+
+    def test_a_site_in_trouble_is_left_alone(self):
+        months = [f"2026-{m:02d}" for m in range(1, 8)]
+        web = Web(dict.fromkeys(months, b"<html>"), dict.fromkeys(months, 1))
+        self.assertFalse(self.update(web))
+        self.assertEqual(len(web.asked), 1 + A.FAILURES * A.DOWNLOADS)
+        web.open = mock.Mock(side_effect=NotAllowedError("busy"))
+        self.assertFalse(self.update(web))
+        self.assertEqual(web.open.call_count, 1)
+
+    def test_recent_months_are_always_read_again_and_others_with_refresh(self):
+        web = Web({"2026-10": mbox(raw(1)), "2026-12": mbox(raw(2)), "2027-01": mbox(raw(3))})
+        self.update(web)
+        for refresh, want in ((False, 1 + 2), (True, 1 + 3)):
+            web.asked.clear()
+            self.update(web, refresh=refresh)
+            self.assertEqual(len(web.asked), want)
+        self.assertEqual(A.month_before("2026-12-31"), "2026-11")
 
     def test_fewer_mails_than_counted(self):
         self.assertTrue(self.update(Web({"2026-11": mbox(raw(1))}, {"2026-11": 3})))
+        self.assertIn("fewer mails than it counts for 2026-11", self.out.getvalue())
+        self.assertTrue(self.update(Web({"2026-11": b""}, {"2026-11": 3})))  # nothing is read, but still said
         self.assertIn("fewer mails than it counts for 2026-11", self.out.getvalue())
         self.assertFalse(self.update(Web({"2026-10": b""}, {"2026-10": 3})))  # read again next time
         self.assertEqual(list(json.loads((self.root / DEV / A.STATE_FILE).read_text())["months"]), ["2026-11"])
@@ -161,11 +184,12 @@ class Run(unittest.TestCase):
         with (
             mock.patch.object(A, "mail_settings", return_value=MailSettings(archive=self.root, **settings)),
             mock.patch.object(A, "cache_root", return_value=self.root.parent / "cache"),
-            mock.patch.object(A, "Access"),
+            mock.patch.object(A, "Access") as self.access,
             mock.patch.object(A, "update", return_value=True) as update,
             contextlib.redirect_stderr(self.out),
         ):
             code = A.main(list(args))
+        self.options = update.call_args and update.call_args.kwargs
         return code, [c.args[2] for c in update.call_args_list]
 
     def test_private_lists_are_never_asked_for(self):
@@ -174,6 +198,25 @@ class Run(unittest.TestCase):
         self.assertNotRegex(self.out.getvalue(), "private@|members@|security@")
         self.assertEqual(self.run_main(DEV, private=frozenset([DEV])), (1, []))
         self.assertEqual(self.run_main(private[2], public=frozenset([private[2]])), (0, [private[2]]))
+
+    def test_links_into_private_folders_or_the_cache(self):
+        self.root.mkdir()
+        (self.root / DEV).symlink_to(self.root / "private@foo.apache.org")
+        self.assertEqual(self.run_main(DEV), (1, []))
+        (self.root / "dev@bar.apache.org").symlink_to(self.root.parent / "cache/x")
+        with self.assertRaises(SystemExit):
+            self.run_main("dev@bar.apache.org")
+        for closed in (A.TOP / "mail", self.root.parent / "cache/mail"):
+            with self.assertRaises(SystemExit):
+                self.run_main(DEV, "--archive", str(closed))
+
+    def test_options_arrive(self):
+        self.run_main(DEV)
+        self.assertEqual(self.options, {"dry_run": False, "refresh": False})
+        self.assertFalse(self.access.call_args.kwargs["respect_disallow"])
+        self.run_main(DEV, "--dry-run", "--refresh", "--respect-disallow")
+        self.assertEqual(self.options, {"dry_run": True, "refresh": True})
+        self.assertTrue(self.access.call_args.kwargs["respect_disallow"])
 
     def test_without_a_name_all_archived_public_lists_are_updated(self):
         for name in (DEV, "private@foo.apache.org", "users@foo.apache.org"):

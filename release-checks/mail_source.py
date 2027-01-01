@@ -55,6 +55,8 @@ TOP = Path(__file__).resolve().parents[1]
 PUBLIC_NAMES = ("dev@", "user@", "users@", "commits@")
 STATE_FILE = ".quincy-state.json"  # written by mail-archive/, and by the quincy tool that it comes from
 ARCHIVED = re.compile(r"\.Q[0-9a-f]{32}\.")  # in the name of each mail that they wrote
+ADDRESS = re.compile(r"[a-z0-9][\w.+-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+")
+FOLDER_NAME = re.compile(r"[^/\\<>:@]*[^/\\<>:@.\s]")
 HEADER_BYTES = 65536  # read at first. Few mails have longer headers
 
 
@@ -90,7 +92,7 @@ def read_settings(mail, top: Path = TOP) -> MailSettings:
     archive, folders = mail.get("archive"), mail.get("folders", {})
     if archive is not None and not is_text(archive):
         raise ValueError("archive must be the path of a folder, in quotation marks.")
-    if not isinstance(folders, dict) or not all("@" in a and is_text(f) for a, f in folders.items()):
+    if not isinstance(folders, dict) or not all(ADDRESS.fullmatch(plain(a)) and is_text(f) for a, f in folders.items()):
         raise ValueError("folders must give the path of a folder for each list address.")
     names = {}
     for key in ("public-folders", "private-folders"):
@@ -98,6 +100,11 @@ def read_settings(mail, top: Path = TOP) -> MailSettings:
         if not isinstance(value, list) or not all(map(is_text, value)):
             raise ValueError(f"{key} must be a list of names in square brackets.")
         names[key] = frozenset(map(plain, value))
+        # One that could never fit would leave a folder open that is meant to be private.
+        if wrong := [n for n in names[key] if not (ADDRESS.fullmatch(n) or FOLDER_NAME.fullmatch(n))]:
+            raise ValueError(
+                f"{wrong[0]!r} in {key} must be the address of a list, or the name of a folder, not a path."
+            )
     return MailSettings(
         (top / Path(archive).expanduser()).resolve() if archive else None,
         {plain(a): top / Path(f).expanduser() for a, f in folders.items()},
@@ -125,15 +132,24 @@ def is_private(address: str, settings: MailSettings) -> bool:
 
 
 def is_private_folder(folder: Path, settings: MailSettings) -> bool:
-    """Whether the name of a folder, or of one around it, says that it is private.
+    """Whether the name of a folder, of one around it, or of one that it links to says that it is private.
     A name that is not an address says so only if it is in the settings."""
-    for path in (folder, folder.resolve()):
-        names = [plain(p) for p in path.parts]
-        if any(n in settings.private or (n.startswith("private@") and n not in settings.public) for n in names):
-            return True
-        if "@" in path.name and is_private(path.name, settings):
-            return True
+    for path in (p for part in (folder, folder / "cur", folder / "new") for p in followed(part)):
+        for name in map(plain, path.parts):
+            if name in settings.private or (name.startswith("private@") and name not in settings.public):
+                return True
+            # Folders around it can have an address that is not a list's, such as that of a cloud drive.
+            if "@" in name and (name.endswith("apache.org") or name == plain(path.name)) and is_private(name, settings):
+                return True
     return False
+
+
+def followed(path: Path) -> list[Path]:
+    """A path, each that it links to, and where it ends."""
+    out = [path]
+    while out[-1].is_symlink() and len(out) < 20:
+        out.append(out[-1].parent / out[-1].readlink())
+    return [*out, path.resolve()]
 
 
 def local_folder(address: str, settings: MailSettings) -> Path | None:
@@ -148,11 +164,15 @@ def local_folder(address: str, settings: MailSettings) -> Path | None:
 # --- Reading one mail (pure functions) ---
 
 
+def readable(value: str) -> str:
+    """Bytes that are not ASCII are most often UTF-8 that the sender did not declare."""
+    return value.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
 def decode(value: str) -> str:
     """The text of a header, with its encoded words read and its lines joined. Python drops the space at a
     line break next to an encoded word. So does PonyMail, and subjects from both must be equal."""
-    # Bytes that are not ASCII are most often UTF-8 that the sender did not declare.
-    value = value.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    value = readable(value)
     out = []
     try:
         parts = email.header.decode_header(value)
@@ -164,7 +184,7 @@ def decode(value: str) -> str:
             continue
         try:
             out.append(part.decode(charset or "raw-unicode-escape", "replace"))
-        except LookupError, UnicodeError:
+        except LookupError, ValueError:
             out.append(part.decode("utf-8", "replace"))
     return " ".join("".join(out).split())
 
@@ -172,9 +192,10 @@ def decode(value: str) -> str:
 def shorten(sender: str) -> str:
     """A sender as PonyMail shows it: "Kim Lee <ki...@example.org>"."""
     out = []
-    for name, address in email.utils.getaddresses([sender], strict=False)[:1]:
+    for name, address in email.utils.getaddresses([readable(sender)], strict=False)[:1]:
         name = decode(name)
-        address = re.sub(r"(\S{1,2})\S*@([-\w.]+)", r"\1...@\2", address)
+        local, at, domain = address.rpartition("@")
+        address = f"{local[:2]}...@{domain}" if at else address
         if re.search(r'[][\\()<>@,:;".]', name):
             name = '"' + re.sub(r'([\\"])', r"\\\1", name) + '"'
         out.append(f"{name} <{address}>" if name else address)
@@ -204,9 +225,9 @@ def belongs(headers: dict[str, list[str]], wanted: str) -> bool:
 
 
 def text_of(raw: bytes) -> str:
-    """The first plain text part, as PonyMail has it. Empty if there is none."""
+    """The first plain text part, as PonyMail has it. Empty if there is none, or only as an attachment."""
     for part in email.parser.BytesParser().parsebytes(raw).walk():
-        if part.get_content_type() != "text/plain":
+        if part.get_content_type() != "text/plain" or part.get_content_disposition() == "attachment":
             continue
         data = part.get_payload(decode=True)
         if not isinstance(data, bytes):
@@ -214,7 +235,7 @@ def text_of(raw: bytes) -> str:
         for charset in (part.get_content_charset(), "utf-8"):
             try:
                 return data.decode(charset or "utf-8")
-            except LookupError, UnicodeError:
+            except LookupError, ValueError:
                 continue
         return data.decode("utf-8", "replace")
     return ""
@@ -259,27 +280,24 @@ class Folder:
     def _add(self, file: Path, archived: bool) -> None:
         """Note one mail. One without a usable id or time is left out, so its month will come from PonyMail."""
         try:
-            headers = read_headers(file)
-        except OSError:  # a mail program has just renamed it
+            self._note(file, read_headers(file), archived)
+        except OSError, ValueError:  # a mail program has just renamed it, or a header makes no sense
             return
+
+    def _note(self, file: Path, headers: dict[str, list[str]], archived: bool) -> None:
         found = re.search(r"<[^<>\s]+>", headers.get("message-id", [""])[0])
         when = time_of(headers)
         if not found or when is None or not (archived or belongs(headers, self.wanted)):
             return
         sender = headers.get("from", [""])[0]
-        self.mails.setdefault(
-            found[0],
-            {
-                "file": file,
-                "from_raw": decode(sender),
-                "mail": {
-                    "from": shorten(sender),
-                    "subject": decode(headers.get("subject", [""])[0]),
-                    "epoch": when,
-                    "mid": f"{found[0]}?<{self.wanted}>",
-                },
-            },
-        )
+        mail = {
+            "from": shorten(sender),
+            "subject": decode(headers.get("subject", [""])[0]),
+            "epoch": when,
+            "mid": f"{found[0]}?<{self.wanted}>",
+        }
+        json.dumps(mail, ensure_ascii=False).encode()  # ValueError for what the cache could not store
+        self.mails.setdefault(found[0], {"file": file, "from_raw": decode(sender), "mail": mail})
 
     def month(self, ym: str) -> list[dict]:
         def of(epoch: int) -> str:
@@ -312,8 +330,11 @@ class MailSource:
 
     def __init__(self, fetch, settings: MailSettings | None = None):
         self.fetch, self.settings = fetch, settings or MailSettings()
-        self.open = {}  # the last folder read, by list address
+        self.open = {}  # folders of the last project, by list address
         self.months = self.singles = 0  # how many came from folders
+        if closed := sum(not local_folder(a, self.settings) for a in self.settings.folders):
+            # Without names, because an agent may have started this.
+            print(f"{closed} of your mail folders not used: private, or no Maildir there", file=sys.stderr)
 
     def _emails(self, what: str, **query) -> tuple[list[dict], dict]:
         doc = self.fetch(f"{ARCHIVE}api/stats.lua?{urlencode(query)}")
@@ -328,7 +349,8 @@ class MailSource:
 
     def _folder(self, address: str) -> Folder | None:
         if address not in self.open:
-            self.open.clear()  # one at a time, or a run for all projects would hold them all
+            domain = address.partition("@")[2]  # a run for all projects must not hold them all
+            self.open = {a: f for a, f in self.open.items() if a.partition("@")[2] == domain}
             path = local_folder(address, self.settings)
             self.open[address] = Folder(path, address) if path else None
         return self.open[address]

@@ -13,10 +13,13 @@
 # limitations under the License.
 """Tests with made-up mail. Nothing here reads the network."""
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from datetime import date
 from pathlib import Path
 
@@ -101,7 +104,13 @@ class Rules(Base):
         other = self.maildir("mine")
         (self.root / DEV).symlink_to(private)
         self.assertIsNone(M.local_folder(DEV, self.settings()))
-        for folder in (private, private / "inner"):
+        inner = self.maildir("members@apache.org/inner")
+        step = self.maildir("store")
+        (self.root / "step").symlink_to(self.root / "private@bar.apache.org")
+        (self.root / "private@bar.apache.org").symlink_to(step)
+        (self.root / "half").mkdir()
+        (self.root / "half/cur").symlink_to(private / "cur")
+        for folder in (private, private / "inner", inner, self.root / "step", self.root / "half"):
             self.assertIsNone(M.local_folder(DEV, self.settings(folders={DEV: str(folder)})))
         self.assertEqual(M.local_folder(DEV, self.settings(folders={DEV: str(other)})), other)
         self.assertIsNone(M.local_folder(DEV, self.settings(folders={DEV: str(other)}, private_folders=["mine"])))
@@ -115,6 +124,10 @@ class Rules(Base):
             {"archive": ""},
             {"folders": {"dev": "~/x"}},
             {"folders": {DEV: None}},
+            *(
+                {"private-folders": [name]}
+                for name in ("/mail/" + DEV, DEV + "/", f"<{DEV}>", "mailto:" + DEV, "dev@foo", DEV + ".", "a@b@c.org")
+            ),
         ):
             with self.assertRaises(ValueError, msg=mail):
                 M.read_settings(mail)
@@ -151,6 +164,10 @@ class Reading(Base):
             ("=?utf-8?q?Lee=2C_Kim?= <kim@x.org>", '"Lee, Kim" <ki...@x.org>'),
             ("Jos\udcc3\udca9 <jo@x.org>", "José <jo...@x.org>"),
             ("=?no-such-set?q?Kim?= <kim@x.org>", "Kim <ki...@x.org>"),
+            ("kim@[1.2.3.4]", "ki...@[1.2.3.4]"),
+            ('"kim lee"@x.org', '"k...@x.org'),
+            ("j\udce9r@x.org", "j\ufffd...@x.org"),
+            ("=?a\0b?q?Kim?= <kim@x.org>", "Kim <ki...@x.org>"),
             ("", ""),
         ):
             self.assertEqual(M.shorten(sender), want)
@@ -189,6 +206,13 @@ class Reading(Base):
         self.assertEqual(M.text_of(parts.encode()).strip(), "+1 café")
         self.assertEqual(M.text_of(b"Content-Type: text/html\n\n<p>x</p>"), "")
         self.assertEqual(M.text_of("Content-Type: text/plain; charset=odd\n\né".encode()), "é")
+
+    def test_an_attachment_is_not_the_text(self):
+        text = b"Content-Type: text/plain\nContent-Disposition: attachment; filename=log.txt\n\n+1\n"
+        self.assertEqual(M.text_of(text), "")
+
+    def test_a_mail_that_cannot_be_stored_is_left_out(self):
+        self.assertEqual(list(self.folder(raw("\udce9@x"), raw("b@x")).mails), ["<b@x>"])
 
     def test_long_headers(self):
         self.assertEqual(len(self.folder(raw(X_Long="a" * 2 * M.HEADER_BYTES, Subject="Hi")).mails), 1)
@@ -230,6 +254,21 @@ class Service(Base):
         for file in (self.root / DEV / "cur").iterdir():
             file.rename(file.with_name(f"{file.name}T"))  # a mail program marks it
         self.assertEqual(source.full("web", "<a@x>", "dev", "foo.apache.org")["emails"], [{"mid": "web"}])
+
+    def test_folders_of_one_project_stay_open(self):
+        self.maildir("users@foo.apache.org")
+        source = self.source()
+        with unittest.mock.patch.object(M, "Folder", wraps=M.Folder) as opened:
+            for name, domain in (("dev", "foo"), ("users", "foo"), ("dev", "foo"), ("dev", "bar"), ("dev", "foo")):
+                source.full("web", "<a@x>", name, f"{domain}.apache.org")
+        self.assertEqual(opened.call_count, 3)
+
+    def test_it_says_when_a_folder_is_not_used(self):
+        out = io.StringIO()
+        with contextlib.redirect_stderr(out):
+            self.source(folders={"private@foo.apache.org": "/x", "dev@bar.apache.org": str(self.root / DEV)})
+        self.assertIn("1 of your mail folders", out.getvalue())
+        self.assertNotIn("private@", out.getvalue())
 
     def test_single_mails(self):
         source = self.source({"body": "web"})

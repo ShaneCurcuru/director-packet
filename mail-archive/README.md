@@ -61,9 +61,11 @@ The rules are for folders on your computer. What lists.apache.org shows without 
     <archive>/<list>@<domain>/.quincy-state.json   which months are done, and how many mails they had
 
 - Only you can read what it writes. The mails have full addresses, so it refuses a folder in the packet or its cache.
-- A month is read again only if the archive counts another number of mails for it. Each mail is stored once.
-- If a mail is removed from the archive, your copy stays. Collectors then read that month from the archive.
-- If the archive sends fewer mails than it counts, the run says for which month.
+- This month and the last are always read again. An older month is read again if the archive counts another number
+  of mails for it, or with `--refresh`. Each mail is stored once.
+- If a mail is removed from the archive, your copy stays. Collectors notice by the count, and then read that
+  month from the archive. They cannot notice if as many mails were added to the same month.
+- If the archive sends fewer mails than it counts, each run says for which months.
 
 ## Where it comes from
 
