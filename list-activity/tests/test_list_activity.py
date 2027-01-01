@@ -197,7 +197,7 @@ class Update(unittest.TestCase):
             mails = months.get(url.split("d=")[1], [])
             return {"emails": mails or {}, "hits": len(mails), "active_months": {m: len(v) for m, v in months.items()}}
 
-        return L.update_project("foo", ROSTER, ARCHIVE, self.dir, fetch, today)
+        return L.update_project("foo", ROSTER, ARCHIVE, self.dir, L.MailSource(fetch), today)
 
     def test_counts_and_people(self):
         doc = self.run_with(
@@ -254,12 +254,6 @@ class Update(unittest.TestCase):
     def test_first_failure_publishes_nothing(self):
         self.assertIsNone(self.run_with(OSError("down")))
         self.assertFalse((self.dir / "foo.json").exists())
-
-    def test_a_cut_off_answer_is_an_error(self):
-        with self.assertRaises(ValueError):
-            L.fetch_month(
-                lambda u: {"emails": [mail("K <k>")], "hits": 2, "active_months": {}}, "dev", "foo", "2026-11"
-            )
 
     def test_no_dev_mail_at_all(self):
         doc = self.run_with({})

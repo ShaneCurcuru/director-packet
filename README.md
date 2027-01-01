@@ -75,8 +75,21 @@ Start with `report-history`, which feeds more checks than any other source. The 
 You can also start a collector with [uv](https://docs.astral.sh/uv/), which finds a suitable
 Python itself: `uv run report-history/report_history.py`.
 
+Collectors can read public lists from a mail archive on your computer, which
+[`mail-archive/`](mail-archive/README.md) can make for you. This is optional.
+
 Collectors need only Python's standard library. If a download fails, the old data stays
 and is marked as incomplete. Each folder's README describes its output and limits.
+
+## Private mail stays on your computer
+
+Anything from a private mailing list stays on your computer. It never goes to a cloud provider, or to an
+AI agent whose model runs somewhere else. The packet does not open a local mail folder unless its rules
+say that the list is public. [mail-archive/README.md](mail-archive/README.md) has the rules, and how to change
+them for a list.
+
+The packet cannot stop another program from reading your mail folders. So do not let an AI agent into a folder
+that holds private mail.
 
 ## Where collected data is kept
 
@@ -158,7 +171,7 @@ tests look for ones that do not.
 
 Each folder can be tested, moved or replaced on its own, so that a team could take over just
 one. They share data files, not code. The exceptions are that `packet/` imports `questions.js`
-and `settings.js`, and that modules have copies of the three files in `access/`.
+and `settings.js`, and that modules have copies of files in `access/`.
 
 | Folder | What it does |
 | --- | --- |
@@ -168,11 +181,12 @@ and `settings.js`, and that modules have copies of the three files in `access/`.
 | [`report-history/`](report-history/README.md) | Reads published Board minutes |
 | [`roster-changes/`](roster-changes/README.md) | Dates each change of chair, and logs who joined or left. **Do not delete `cache/roster-changes/`**: departures cannot be found again |
 | [`list-activity/`](list-activity/README.md) | Reads the public list archives |
+| [`mail-archive/`](mail-archive/README.md) | Optional: keeps a copy of public lists that you name on your computer |
 | [`release-checks/`](release-checks/README.md) | Follows release votes and checks release files |
 | [`site-links/`](site-links/README.md) | Checks the website links that ASF policy asks for |
 | [`code-reviews/`](code-reviews/README.md) | Counts code reviewers on GitHub |
 | [`release-channels/`](release-channels/README.md) | Lists versions published on GitHub, PyPI, npm and crates.io |
-| `access/` | The rules above, the place of the cache, and who is due, as code |
+| `access/` | The rules above, the place of the cache, who is due, and the mail service, as code |
 | [`design/`](design/DESIGN.md) | Colors, type and layout. Evidence labels have [their own design](packet/evidence/DESIGN.md) |
 | [`upstream/`](upstream/README.md) | Fixes proposed to other ASF projects |
 

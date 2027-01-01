@@ -27,7 +27,8 @@ modules. Reads three public sources and writes
   - the API of Apache Trusted Releases (ATR), https://releases.apache.org/, for all
     release data. Does each current release file have a signature and a checksum?
     What is the usual gap between releases? Which votes ended there?
-  - https://lists.apache.org/ for all other release votes, which ATR does not have:
+  - https://lists.apache.org/, or a public list's folder on this computer (see mail_source.py),
+    for all other release votes, which ATR does not have:
     which have a result, were cancelled or replaced, or never got a result?
     How many PMC members voted for a version that was released?
   - https://whimsy.apache.org/public/ for the members of each PMC (from LDAP), and when they
@@ -57,11 +58,11 @@ from typing import TYPE_CHECKING
 from asf_access import Access, add_robots_option
 from cache_folder import add_cache_option, cache_folder
 from due_projects import add_due_option, due_projects
+from mail_source import MailSource, mail_settings, thread_url
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-ARCHIVE = "https://lists.apache.org/"
 ATR = "https://releases.apache.org/"  # Apache Trusted Releases, the first source for all release data
 CATALOG = "https://release-catalog.apache.org/"  # the same data as pages, for people. Only linked, never read
 COMMITTEES = "https://projects.apache.org/metrics/data/_cache/committees.json"
@@ -613,10 +614,6 @@ def day(text: str) -> date:
     return date.fromisoformat(text[:10])
 
 
-def thread_url(mail: dict) -> str:
-    return f"{ARCHIVE}thread/{urllib.parse.quote(mail['id'])}"
-
-
 def same_release(vote: dict, p: dict) -> int:
     """How well a subject fits a vote: 0 no, 1 loosely, 2 same names. A subject
     without a candidate number fits every candidate."""
@@ -775,8 +772,8 @@ def finish(v: dict, votes: list[dict], released: list[tuple], today: date, catal
         default=None,
     )
     said = v["closed"] and v["closed"][0]
-    source = thread_url(v["mail"])
-    end = v["closed"] and (v["closed"][1]["at"][:10], thread_url(v["closed"][1]))
+    source = thread_url(v["mail"]["id"])
+    end = v["closed"] and (v["closed"][1]["at"][:10], thread_url(v["closed"][1]["id"]))
     # ATR's own record of this very vote is worth more than words in mail.
     in_atr = next((resolved for _, _, _, resolved, thread in released if resolved and thread == source), None)
     if in_atr:
@@ -858,22 +855,10 @@ def check_release(doc: dict) -> dict:
 # --- Network ---
 
 
-def votes_url(domain: str, first: date, last: date, word: str) -> str:
-    # The bar between the dates matters: with a space the server ignores them.
-    return f"{ARCHIVE}api/stats.lua?" + urllib.parse.urlencode(
-        {"list": "*", "domain": domain, "d": f"dfr={first}|dto={last}", "header_subject": word}
-    )
-
-
-def fetch_votes(fetch, domain: str, first: date, last: date) -> list[dict]:
+def fetch_votes(mail: MailSource, domain: str, first: date, last: date) -> list[dict]:
     kept = {}
     for word in ("vote", "result"):
-        doc = fetch(votes_url(domain, first, last, word))
-        emails = doc.get("emails")
-        if emails == {}:  # an empty Lua table
-            emails = []
-        if not isinstance(emails, list) or len(emails) < (doc.get("hits") or 0):
-            raise ValueError(f"{domain}: incomplete answer from the list archive")
+        emails = mail.search(domain, first, last, word)
         kept.update({m["id"]: m for m in map(digest, emails) if m})
     return list(kept.values())
 
@@ -882,7 +867,7 @@ def fetch_votes(fetch, domain: str, first: date, last: date) -> list[dict]:
 
 
 def read_in_full(
-    mails: list[dict], pid: str, released: list[tuple], today: date, catalog_date: date | None, fetch
+    mails: list[dict], pid: str, released: list[tuple], today: date, catalog_date: date | None, read
 ) -> None:
     """The archive's lists give the first 200 characters of a mail. Before a vote
     is called unfinished, read the whole of the caller's last mails and the last two
@@ -895,12 +880,13 @@ def read_in_full(
         last = [m for m in v["replies"] if m["sender"].lower() == caller][-FULL_MAILS:] + v["replies"][-2:]
         for m in last:
             if not m.get("full"):
-                open_mail(m, v, None, fetch)
+                open_mail(m, v, None, read)
 
 
-def open_mail(m: dict, v: dict, roster: dict | None, fetch) -> None:
-    """Read one mail in full and keep what it says. Notes the sender's Apache id, which lists of mail do not show."""
-    doc = fetch(f"{ARCHIVE}api/email.lua?id={urllib.parse.quote(m['id'])}")
+def open_mail(m: dict, v: dict, roster: dict | None, read) -> None:
+    """Get one mail in full with ``read`` and keep what it says.
+    Notes the sender's Apache id, which lists of mail do not show."""
+    doc = read(m)
     if found := re.search(r"([\w.-]+)@apache\.org>?\s*$", doc.get("from_raw") or ""):
         m["asf_id"] = found[1].lower()
     body = doc.get("body") or ""
@@ -911,7 +897,7 @@ def open_mail(m: dict, v: dict, roster: dict | None, fetch) -> None:
 
 
 def read_votes_in_full(
-    mails: list[dict], pid: str, released: list[tuple], today: date, catalog_date: date | None, roster: dict, fetch
+    mails: list[dict], pid: str, released: list[tuple], today: date, catalog_date: date | None, roster: dict, read
 ) -> str | None:
     """Before a release is said to have too few votes, read its result, its call and every reply that
     could hold a vote. Each mail is read once. Returns why a mail could not be read, if one could not:
@@ -920,7 +906,7 @@ def read_votes_in_full(
     for v in follow(mails, pid):
         # A result that does not say how it went in its first words is read before anything is decided.
         if v["closed"] and v["closed"][0] == "result" and not v["closed"][1]["says"] and "named" not in v["closed"][1]:
-            problem = attempt_open(v["closed"][1], v, roster, fetch) or problem
+            problem = attempt_open(v["closed"][1], v, roster, read) or problem
     votes = follow(mails, pid)
     for v in votes:
         row = finish(v, votes, released, today, catalog_date)
@@ -929,15 +915,15 @@ def read_votes_in_full(
         for m in to_open(v, roster):
             if len(count_votes(v, row, roster)["members"]) >= NEEDED_VOTES:
                 break
-            if why := attempt_open(m, v, roster, fetch):
+            if why := attempt_open(m, v, roster, read):
                 problem = why
                 break  # this vote stays unknown, whatever the others say
     return problem
 
 
-def attempt_open(m: dict, v: dict, roster: dict, fetch) -> str | None:
+def attempt_open(m: dict, v: dict, roster: dict, read) -> str | None:
     try:
-        open_mail(m, v, roster, fetch)
+        open_mail(m, v, roster, read)
     except (OSError, ValueError) as e:
         return str(e) or type(e).__name__
     return None
@@ -948,20 +934,25 @@ def votes_part(
     pid: str,
     released: list[tuple],
     catalog_date: date | None,
-    fetch,
+    mail: MailSource,
     today: date,
     roster: dict | None = None,
 ) -> dict:
     old, status, detail = cache.get("votes"), "ok", None
     start = today - timedelta(days=VOTE_DAYS)
+    domain = f"{DOMAIN_FOR_ID.get(pid, pid)}.apache.org"
+
+    def read(m: dict) -> dict:
+        return mail.full(m["id"], m.get("message") or "", m["list"], domain)
+
     try:
         since = max(start, day(old["checked"]) - timedelta(days=OVERLAP_DAYS)) if old else start
-        new = fetch_votes(fetch, f"{DOMAIN_FOR_ID.get(pid, pid)}.apache.org", since, today + timedelta(days=1))
+        new = fetch_votes(mail, domain, since, today + timedelta(days=1))
         kept = {m["id"]: m for m in (old["mails"] if old else []) if day(m["at"]) >= start}
         mails = [*kept.values(), *(m for m in new if m["id"] not in kept)]
         old = cache["votes"] = {"checked": today.isoformat(), "mails": mails}
-        read_in_full(mails, pid, released, today, catalog_date, fetch)
-        if roster and (why := read_votes_in_full(mails, pid, released, today, catalog_date, roster, fetch)):
+        read_in_full(mails, pid, released, today, catalog_date, read)
+        if roster and (why := read_votes_in_full(mails, pid, released, today, catalog_date, roster, read)):
             raise OSError(why)
     except (OSError, ValueError) as e:
         print(f"  {pid} votes: {e}", file=sys.stderr)
@@ -1103,6 +1094,7 @@ def update_project(
     catalog_date: date | None,
     roster: dict | None = None,
     recheck: int | None = RECHECK_DAYS,
+    mail: MailSource | None = None,
 ) -> dict:
     """Refresh one project and write its file. ``releases`` is what atr_index() has for
     it, or None if ATR could not be read. ``catalog_date`` is how new that list is.
@@ -1133,7 +1125,9 @@ def update_project(
     files = files_part(cache, pid, releases and releases["current"], fetch, today, recheck)
     # Files written before 2026-12-27 have no votes from ATR.
     rows = [tuple([*r, None, None][:5]) for r in dated["list"]] if dated else []
-    votes = votes_part(cache, pid, rows, day(dated["newest"]) if dated else None, fetch, today, roster)
+    votes = votes_part(
+        cache, pid, rows, day(dated["newest"]) if dated else None, mail or MailSource(fetch), today, roster
+    )
     gap = (
         {"status": "missing", "detail": "the release catalog could not be read"}
         if not dated
@@ -1270,6 +1264,7 @@ def main(argv=None) -> int:
     fetch = Access(
         USER_AGENT, DELAYS, timeout=120, respect_disallow=args.respect_disallow
     ).json  # reads robots.txt first, and waits between requests
+    mail = MailSource(fetch, mail_settings())
     today = datetime.now(UTC).date()
     committees = {c["id"]: c for c in fetch(COMMITTEES)}
     try:
@@ -1306,10 +1301,11 @@ def main(argv=None) -> int:
             catalog_date,
             pmcs.get(pid),
             recheck,
+            mail,
         )
         failed += doc["status"] == "degraded" or bool(doc.get("failed"))
         print(f"{n}/{len(wanted)} {pid}: {doc['status']}", flush=True)
-    print(f"{len(wanted)} projects, {failed} incomplete")
+    print("; ".join(filter(None, (f"{len(wanted)} projects, {failed} incomplete", mail.used()))))
     return 1 if failed or unknown else 0
 
 

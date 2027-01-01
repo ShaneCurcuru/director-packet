@@ -20,6 +20,10 @@ Reads the public archives at <https://lists.apache.org/> and reports who is on e
 project's discussion lists: people or tools, and which PMC members. It never reads
 private lists.
 
+If you keep a public list in a [local folder](../settings/README.md#mailing-lists-on-your-computer), a finished month
+comes from there when it has exactly as many mails as the archive counts. The current month, and any month
+that differs, still comes from the archive.
+
 ## Run it
 
 From the packet's top folder, with Python 3.14 or later and no packages:

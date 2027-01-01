@@ -41,6 +41,11 @@ These rules cover every `*.apache.org` address, however it is read.
 
 - Never commit collected data, personal settings or anything from a private list.
 - Never put private data in this repository, its issues or its pull requests.
+- Anything from a private mailing list stays on the user's computer. Never send it to a cloud provider or to an
+  agent that runs elsewhere. If your model does not run on that computer, whatever you read has left it: do
+  not open, list or search a private mail folder there, even to help.
+- `is_private()` in `access/mail_source.py` decides which local mail is private. If in doubt, it is private. Never
+  add to `public-folders` yourself, or open a mail folder without `local_folder()`.
 
 ## Changes
 
@@ -73,7 +78,7 @@ These rules cover every `*.apache.org` address, however it is read.
 
 - Each folder must work, be tested and be moved on its own. Modules share data files, not code.
   Code that Directors run uses only the standard library.
-- `asf_access.py`, `cache_folder.py` and `due_projects.py` are copies. Change them in `access/`, then run
+- `asf_access.py`, `cache_folder.py`, `due_projects.py` and `mail_source.py` are copies. Change them in `access/`, then run
   `python3 access/copy_to_modules.py`.
 - Page tests: `node --test design/*.test.js questions/*.test.js settings/*.test.js packet/*.test.js`
 - Never delete `cache/roster-changes/`. It cannot be collected again.

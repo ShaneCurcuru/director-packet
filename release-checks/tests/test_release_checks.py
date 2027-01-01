@@ -627,12 +627,12 @@ class Counting(unittest.TestCase):
         kept = [m for m in map(R.digest, [mail("2026-08-26", self.CALL, "call"), *mails]) if m]
         opened = []
 
-        def fetch(url):
-            opened.append(url.partition("id=")[2])
+        def read(m):
+            opened.append(m["id"])
             return {"body": (whole or {}).get(opened[-1], ""), "from_raw": (raw or {}).get(opened[-1])}
 
         released = [("foo", "1.0.0", "2026-08-30", None, None)]
-        R.read_votes_in_full(kept, "foo", released, TODAY, TODAY, PMC, fetch)
+        R.read_votes_in_full(kept, "foo", released, TODAY, TODAY, PMC, read)
         got = R.find_votes(kept, "foo", released, TODAY, TODAY, PMC)[0]
         return got["plus_ones"], got["hours"], opened
 
@@ -737,9 +737,9 @@ class Counting(unittest.TestCase):
         self.assertEqual(self.count(result, whole={"end": signed})[0]["members"], ["Ann B. Ó Neill", "Robin Ray"])
 
     def test_a_vote_far_down_in_a_mail_is_read_in_full(self):
-        got, _, opened = self.count(self.reply("Ann Neill", "I checked"), whole={"Ann%20Neill": "I checked\n+1"})
+        got, _, opened = self.count(self.reply("Ann Neill", "I checked"), whole={"Ann Neill": "I checked\n+1"})
         self.assertEqual(got["members"], ["Ann B. Ó Neill"])
-        self.assertIn("Ann%20Neill", opened)
+        self.assertIn("Ann Neill", opened)
 
     def test_nothing_is_opened_when_three_votes_are_plain(self):
         got, _, opened = self.count(*map(self.reply, ("Ann Neill", "Robin Ray", "Kim Lee")))
@@ -1101,7 +1101,7 @@ class Projects(unittest.TestCase):
     def test_cut_off_answers_are_errors(self):
         web = Web()
         with self.assertRaises(ValueError):
-            R.fetch_votes(lambda u: {"emails": [], "hits": 3}, "foo.apache.org", TODAY, TODAY)
+            R.fetch_votes(R.MailSource(lambda u: {"emails": [], "hits": 3}), "foo.apache.org", TODAY, TODAY)
         self.assertEqual(web.asked, [])
 
     def reads(self, *runs, **files):
@@ -1304,7 +1304,7 @@ class AtrIndex(unittest.TestCase):
 
     def test_a_vote_that_ended_in_atr_has_a_result(self):
         m = mail("2026-12-01", "[VOTE] Release Foo 3.0 RC1", "abc")
-        source = R.thread_url(R.digest(m) or {})
+        source = R.thread_url((R.digest(m) or {"id": ""})["id"])
         plain = votes([m], [("foo", "3.0", "2026-12-05", None, None)])[0]
         self.assertEqual(plain["state"], "published")
         got = votes([m], [("foo", "3.0", "2026-12-05", "2026-12-04", source)])[0]
@@ -1329,7 +1329,7 @@ class Run(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()),
             ):
                 R.main([*options, "--cache-dir", folder])
-            self.assertEqual((index.call_args.args[-1], update.call_args.args[-1]), (whole_days, recheck), options)
+            self.assertEqual((index.call_args.args[-1], update.call_args.args[-2]), (whole_days, recheck), options)
 
     def test_a_first_run_that_reads_nothing_ends_with_an_error_code(self):
         def answer(url):

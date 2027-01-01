@@ -23,8 +23,9 @@
  * whole unless `part` is set.
  */
 const FILE = "settings/my-settings.json";
-/** cacheDir says where collected data is kept. Only the Python side needs it: see access/cache_folder.py. */
-const KEYS = ["limits", "cacheDir"];
+/** Only the Python side needs the others. cacheDir says where collected data is kept: see access/cache_folder.py.
+ * mail is about local mail folders: see access/mail_source.py. */
+const KEYS = ["limits", "cacheDir", "mail"];
 const isObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 const defaults = (limits) => Object.fromEntries(Object.entries(limits).map(([name, l]) => [name, l.value]));
 

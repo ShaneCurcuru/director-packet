@@ -19,8 +19,9 @@
 """List activity: who and what is on each project's public discussion lists.
 
 Self-contained: standard library only, and imports nothing from the other
-modules. Reads the public archives at https://lists.apache.org/ and the public
-PMC rosters published by comdev-metrics, and writes
+modules. Reads the public archives at https://lists.apache.org/, or a public
+list's folder on this computer (see mail_source.py), and the public PMC rosters
+published by comdev-metrics, and writes
 
     cache/list-activity/<project>.json          one file per project
     cache/list-activity/_cache/<project>.json   this module's own cache
@@ -43,7 +44,6 @@ import re
 import sys
 import tomllib
 import unicodedata
-import urllib.parse
 from datetime import UTC, date, datetime
 from functools import cache as once
 from pathlib import Path
@@ -51,8 +51,8 @@ from pathlib import Path
 from asf_access import Access, add_robots_option
 from cache_folder import add_cache_option, cache_folder
 from due_projects import add_due_option, due_projects
+from mail_source import ARCHIVE, MailSource, mail_settings, thread_url
 
-ARCHIVE = "https://lists.apache.org/"
 COMMITTEES = "https://projects.apache.org/metrics/data/_cache/committees.json"
 SCHEMA = 1  # format of the files other modules read
 PARSER = 1  # bump when classify() changes: cached months are fetched again
@@ -222,7 +222,7 @@ def find_threads(messages: list[dict], project: str) -> list[dict]:
                 "messages": 0,
                 "names": set(),
                 "list": m["list"],
-                "source": f"{ARCHIVE}thread/{urllib.parse.quote(m['id'])}",
+                "source": thread_url(m["id"]),
             },
         )
         t["messages"] += 1
@@ -373,7 +373,7 @@ def build_output(pid: str, committee: dict, cache: dict, status: str, today: dat
         and {
             "date": last["at"][:10],
             "list": last["list"],
-            "source": f"{ARCHIVE}thread/{urllib.parse.quote(last['id'])}",
+            "source": thread_url(last["id"]),
         },
         "pmc_seen": {
             "from": min(lately),
@@ -406,39 +406,24 @@ def read_json(path: Path) -> dict | None:
 # --- Network ---
 
 
-def stats_url(list_name: str, domain: str, ym: str) -> str:
-    return f"{ARCHIVE}api/stats.lua?" + urllib.parse.urlencode({"list": list_name, "domain": domain, "d": ym})
-
-
-def fetch_month(fetch, list_name: str, domain: str, ym: str) -> tuple[dict, dict]:
-    """(digest, {month: message count} for the whole archive of the list)."""
-    doc = fetch(stats_url(list_name, domain, ym))
-    emails = doc.get("emails")
-    # An empty Lua table arrives as {}.
-    if emails == {}:
-        emails = []
-    if not isinstance(emails, list) or "active_months" not in doc:
-        raise ValueError(f"unexpected answer for {list_name}@{domain} {ym}")
-    if len(emails) < (doc.get("hits") or 0):
-        raise ValueError(f"{list_name}@{domain} {ym}: {len(emails)} of {doc['hits']} messages sent")
-    return digest_month(emails, list_name), doc["active_months"] or {}
-
-
-def read_months(cache: dict, fetch, name: str, domain: str, today: date) -> None:
+def read_months(cache: dict, mail: MailSource, name: str, domain: str, today: date) -> None:
     """Read this month of one list again, and the earlier months that are not final in the cache."""
     newest, *earlier = months_back(today, MONTHS)
-    cache["months"][f"{name}|{newest}"], active = fetch_month(fetch, name, domain, newest)
+    emails, active = mail.month(name, domain, newest)
+    cache["months"][f"{name}|{newest}"] = digest_month(emails, name)
     for ym in earlier:
         key = f"{name}|{ym}"
         if key in cache["final"]:
             continue
-        if active.get(ym):
-            cache["months"][key] = fetch_month(fetch, name, domain, ym)[0]
+        if count := active.get(ym):
+            cache["months"][key] = digest_month(mail.past_month(name, domain, ym, count), name)
         if is_final(ym, today):
             cache["final"].append(key)
 
 
-def update_project(pid: str, committee: dict, archive: dict, data_dir: Path, fetch, today: date) -> dict | None:
+def update_project(
+    pid: str, committee: dict, archive: dict, data_dir: Path, mail: MailSource, today: date
+) -> dict | None:
     """Refresh one project and write its file. Returns the document, or None."""
     cache_path = data_dir / "_cache" / f"{pid}.json"
     cache = read_json(cache_path)
@@ -451,7 +436,7 @@ def update_project(pid: str, committee: dict, archive: dict, data_dir: Path, fet
         if not names:
             raise ValueError(f"no public discussion list at {domain}")
         for name in sorted(names):
-            read_months(cache, fetch, name, domain, today)
+            read_months(cache, mail, name, domain, today)
         cache["checked"] = today.isoformat()
     except (OSError, ValueError) as e:
         print(f"  {pid}: {e}", file=sys.stderr)
@@ -505,14 +490,15 @@ def main(argv=None) -> int:
     unknown = [p for p in wanted if p not in committees]
     if unknown:
         print(f"not in the committee list: {', '.join(unknown)}", file=sys.stderr)
-    archive = fetch(f"{ARCHIVE}api/preferences.lua")["lists"]
+    mail = MailSource(fetch, mail_settings())
+    archive = mail.lists()
     failed = 0
     wanted = [p for p in wanted if p in committees]
     for n, pid in enumerate(wanted, 1):
-        doc = update_project(pid, committees[pid], archive, data_dir, fetch, today)
+        doc = update_project(pid, committees[pid], archive, data_dir, mail, today)
         failed += doc is None or doc["status"] != "ok"
         print(f"{n}/{len(wanted)} {pid}", flush=True)
-    print(f"{len(wanted)} projects, {failed} failed")
+    print("; ".join(filter(None, (f"{len(wanted)} projects, {failed} failed", mail.used()))))
     return 1 if failed or unknown else 0
 
 

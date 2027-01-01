@@ -31,7 +31,7 @@ from unittest import mock
 ACCESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ACCESS))
 import asf_access as A
-from copy_to_modules import COLLECTORS, FILES, MODULES
+from copy_to_modules import COLLECTORS, COPIES, MODULES
 
 # Real files, read on 2026-12-27.
 CLOSED = """# Bot operators will need to contact root@apache.org in order to be explicitly allowed.
@@ -325,8 +325,8 @@ class Requests(unittest.TestCase):
 
 class Copies(unittest.TestCase):
     def test_every_module_has_the_same_copy(self):
-        for file in FILES:
-            for module in MODULES:
+        for file, modules in COPIES.items():
+            for module in modules:
                 self.assertEqual(
                     (ACCESS.parent / module / file).read_bytes(),
                     (ACCESS / file).read_bytes(),
@@ -345,7 +345,7 @@ class Copies(unittest.TestCase):
     def test_nothing_else_opens_addresses(self):
         for module in MODULES:
             for path in (ACCESS.parent / module).glob("*.py"):
-                if path.name in FILES:
+                if path.name in COPIES:
                     continue
                 text = path.read_text(encoding="utf-8")
                 opened = re.findall(r"urlopen\([^)]*", text)
