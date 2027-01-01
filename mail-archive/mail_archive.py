@@ -48,7 +48,7 @@ import socket
 import sys
 from datetime import UTC, datetime
 from email.parser import BytesHeaderParser
-from email.utils import parsedate_to_datetime
+from email.utils import mktime_tz, parsedate_tz
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -110,7 +110,8 @@ def mark(raw: bytes) -> str:
 def sent(raw: bytes) -> float | None:
     """The time in the Date header, if it has a usable one."""
     try:
-        when = parsedate_to_datetime(str(BytesHeaderParser().parsebytes(raw)["Date"])).timestamp()
+        parsed = parsedate_tz(str(BytesHeaderParser().parsebytes(raw)["Date"]))
+        when = mktime_tz(parsed) if parsed else 0
     except TypeError, ValueError, IndexError, OverflowError:
         return None
     return when if 0 < when < 32503680000 else None  # 1970 to 3000

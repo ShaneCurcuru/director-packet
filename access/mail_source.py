@@ -170,9 +170,9 @@ def readable(value: str) -> str:
 
 
 def decode(value: str) -> str:
-    """The text of a header, with its encoded words read and its lines joined. Python drops the space at a
-    line break next to an encoded word. So does PonyMail, and subjects from both must be equal."""
-    value = readable(value)
+    """The text of a header, with its encoded words read and its lines joined."""
+    # Lines first: Python drops the space at a line break next to an encoded word, and PonyMail does not.
+    value = re.sub(r"[\r\n]+", "", readable(value))
     out = []
     try:
         parts = email.header.decode_header(value)
@@ -263,6 +263,7 @@ class Folder:
         name, _, domain = plain(address).partition("@")
         self.path, self.wanted = path, list_id(name, domain)
         self.mails = {}  # Message-ID -> its file, and what PonyMail's list of a month would say
+        self.again = []  # the same for archived mails with an id that is there already. PonyMail counts them too
         ours = self._is_archive(address)
         for sub in ("cur", "new"):
             folder = path / sub
@@ -297,7 +298,9 @@ class Folder:
             "mid": f"{found[0]}?<{self.wanted}>",
         }
         json.dumps(mail, ensure_ascii=False).encode()  # ValueError for what the cache could not store
-        self.mails.setdefault(found[0], {"file": file, "from_raw": decode(sender), "mail": mail})
+        entry = {"file": file, "from_raw": decode(sender), "mail": mail}
+        if self.mails.setdefault(found[0], entry) is not entry and archived:
+            self.again.append(entry)
 
     def month(self, ym: str) -> list[dict]:
         def of(epoch: int) -> str:
@@ -306,7 +309,7 @@ class Folder:
             except OSError, ValueError, OverflowError:
                 return ""
 
-        return [m["mail"] for m in self.mails.values() if of(m["mail"]["epoch"]) == ym]
+        return [m["mail"] for m in (*self.mails.values(), *self.again) if of(m["mail"]["epoch"]) == ym]
 
     def full(self, message_id: str) -> dict | None:
         """The sender and text of one mail, or None if it is not here or has no plain text."""

@@ -16,8 +16,10 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -70,6 +72,20 @@ class Split(unittest.TestCase):
             with self.assertRaises(ValueError, msg=data):
                 A.split_mbox(data)
         self.assertEqual(A.split_mbox(b""), [])
+
+
+class Sent(unittest.TestCase):
+    def test_times_do_not_depend_on_this_computer(self):
+        with mock.patch.dict(os.environ, {"TZ": "America/New_York"}):
+            time.tzset()
+            try:
+                for zone, want in (("-0000", 1796032800), ("", 1796032800), ("+0100", 1796029200)):
+                    self.assertEqual(A.sent(f"Date: Mon, 30 Nov 2026 10:00:00 {zone}\n\n".encode()), want, zone)
+            finally:
+                os.environ.pop("TZ")
+                time.tzset()
+        for date in ("", "Date: nonsense\n"):
+            self.assertIsNone(A.sent(f"{date}\n".encode()))
 
 
 class Run(unittest.TestCase):

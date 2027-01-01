@@ -34,8 +34,8 @@ search the lists.
 
        python3 mail-archive/mail_archive.py
 
-`--dry-run` says how much there is to read, and writes nothing. Each month of a list is one request, with at least
-2.4 seconds between them, so ten years take about five minutes or more. You can stop a run at any time: the next one
+`--dry-run` says how much there is to read, and writes nothing. Each month of a list is one request. The first
+run for dev@fineract.apache.org took 36 minutes, for 134 months with 17,900 mails. You can stop a run at any time: the next one
 goes on from there. It runs on macOS and Linux. Windows does not allow the names of Maildir files.
 
 ## Public or private

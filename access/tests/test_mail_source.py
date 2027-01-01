@@ -146,12 +146,14 @@ class Reading(Base):
         return M.Folder(self.maildir(DEV, *mails, **options), DEV)
 
     def test_a_mail_looks_as_it_does_in_ponymail(self):
-        [m] = self.folder(raw(Subject="=?utf-8?q?Gr=C3=BC=C3=9Fe?= and\n more")).month("2026-11")
+        [m] = self.folder(raw(Subject="Viele\n =?utf-8?q?Gr=C3=BC=C3=9F?=\n =?utf-8?q?e?=\n and\n more")).month(
+            "2026-11"
+        )
         self.assertEqual(
             m,
             {
                 "from": "Kim Lee <ki...@example.org>",
-                "subject": "Grüße and more",
+                "subject": "Viele Grüße and more",
                 "epoch": 1796032800,
                 "mid": "<a@x>?<dev.foo.apache.org>",
             },
@@ -191,6 +193,12 @@ class Reading(Base):
         folder = self.folder(raw("a@x", lid='"Foo dev" <DEV.foo.apache.org>'), *others)
         self.assertEqual(list(folder.mails), ["<a@x>"])
         self.assertIsNone(folder.full("<b@x>"))
+
+    def test_a_repeated_id_counts_twice_only_in_an_archive(self):
+        """The archive tool stores a mail twice only if PonyMail has it twice. Elsewhere it is a second copy."""
+        mails = (raw("a@x", X_Copy="1"), raw("a@x", X_Copy="2"))
+        self.assertEqual(len(self.folder(*mails, state=DEV).month("2026-11")), 2)
+        self.assertEqual(len(M.Folder(self.maildir("other", *mails), DEV).month("2026-11")), 1)
 
     def test_an_archived_list_may_have_had_another_name(self):
         old = raw("a@x", lid="<dev.foo.incubator.apache.org>")
