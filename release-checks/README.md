@@ -55,8 +55,13 @@ one every 8.64 seconds:
 
 ATR has old releases too, so nothing else is needed for dates and files. Links go to the
 [release catalog](https://release-catalog.apache.org/), which shows the same data as pages;
-"the catalog" below means that data. This module does not need downloads.apache.org,
-archive.apache.org or dist.apache.org.
+"the catalog" below means that data.
+
+The catalog lacks some releases, such as the first ones of a new component. So when a version that
+passed a vote is not in it, and no later vote on the component followed, this looks in the
+[list of all files](https://downloads.apache.org/zzz/) that are in the download area now. That list
+is one file of 14 MB, read once a day at most, and only if a vote needs it. With
+`--respect-disallow` it is left out.
 
 ## Output
 
@@ -86,6 +91,10 @@ who voted +1. Someone who joined the PMC after the vote is in
 `others`, with `joined`. `says_binding` means that the person called the vote binding, and `maybe` that the name is close to
 a member's, but not close enough to say so. It is null too if there are fewer than three `members` and a mail that
 could hold a vote could not be read.
+
+`download` is there if a vote with a `result` ended more than 14 days ago and was not `followed`. It is a file in
+the download area with that version, or null if there is none. `votes.no_downloads` says why the
+download area could not be looked at, and is null if it could, or did not have to be.
 
 **`files`**: `releases` and `packages` counted, `unread` releases (without a file list, or not
 readable), and one entry for each release with packages that lack a signature
@@ -123,11 +132,14 @@ The subjects and phrases in `tests/` are real ones, so add new forms there first
   `members` only if they say so.
 - The catalog can miss a signature or checksum whose name differs in upper and lower case,
   such as `.MD5`. It can also lag by some days.
+- A version is looked for in the download area by its number, so another component's recent file
+  with the same number hides that it is missing. A version replaced by a newer vote is not looked for.
 - Files are not downloaded and signatures are not verified. KEYS is not checked.
 
 ## Cache
 
-`cache/release-checks/_cache/_atr.json` is ATR's list of releases, brought up to date once a day. The other files in
+`cache/release-checks/_cache/_atr.json` is ATR's list of releases, brought up to date once a day, and
+`_downloads.json` the download area's list of files from the past 13 months. The other files in
 `cache/release-checks/_cache/` keep the subject, time, list, sender's name and ids of vote mail, never the
 text or an address (a sender without a name gets a short code), and what was found for each release.
 

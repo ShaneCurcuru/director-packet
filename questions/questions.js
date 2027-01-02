@@ -156,7 +156,6 @@ export function compareRelease(report, releases, t = THRESHOLDS) {
 
 /** A version may be published this many days after its vote began. */
 const VOTE_BEFORE_DAYS = 45;
-
 // --- Rules ---
 // `needs` names the evidence a rule reads. An inner list means any one of them.
 // `expects` is what "met" stands for.
@@ -651,6 +650,28 @@ export const RULES = [
         question: "Was there a vote on these versions?",
         because: `Not in the release catalog, and no vote found that could have approved them: ${odd.slice(0, 5).map(what).join("; ")}${odd.length > 5 ? `; and ${odd.length - 5} more` : ""}.`,
         sources: [...new Set(odd.flatMap((v) => [v.source, ...voteOn(v.version).map((x) => x.source)]))],
+      };
+    },
+  },
+  {
+    id: "missing-download", area: "Releases", needs: ["releaseChecks"],
+    expects: "The newest versions that passed a vote are in the ASF download area",
+    asks: ["Where can users download these versions from the ASF?"],
+    about: "ASF policy says that projects must upload all official releases to downloads.apache.org. GitHub, Maven Central, PyPI or Docker Hub can have copies, but they do not replace it.",
+    how: () => `Takes the release votes of the past 12 months that ended with a result more than 14 days ago, if no later vote on the same component followed. If the release catalog does not have the version, it looks for a file with that version in the list of files that downloads.apache.org publishes. It does not look whether the version was published anywhere else, or was given up after the vote. Numbers are compared, not names, so it is missed if another component has a recent file with the same version.`,
+    check(e) {
+      const { votes } = e.releaseChecks.doc;
+      if (!votes?.list || votes.status === "missing") return { unknown: "Votes could not be read." };
+      const passed = votes.list.filter((v) => v.state === "result" && (v.published || "download" in v));
+      const missing = passed.filter((v) => !v.published && !v.download);
+      if (!missing.length && votes.no_downloads !== null) return { unknown: `The download area could not be checked: ${votes.no_downloads ?? "the votes were collected before this check existed"}.` };
+      if (!passed.length) return { unknown: `No release vote that ended with a result more than 14 days ago was found since ${votes.from}.` };
+      if (!missing.length) return { met: `No version that passed a vote since ${votes.from} is missing, unless a newer vote on the same component followed.` };
+      return {
+        person: true,
+        question: "Where can users download these versions from the ASF?",
+        because: `Passed a vote, but not found in the release catalog or the download area: ${missing.slice(0, 5).map((v) => `"${v.subject}", ended ${v.ended ?? v.started}`).join("; ")}${missing.length > 5 ? `; and ${missing.length - 5} more` : ""}.`,
+        sources: missing.slice(0, 5).map((v) => v.end_source ?? v.source),
       };
     },
   },

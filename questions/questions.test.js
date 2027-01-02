@@ -166,6 +166,20 @@ test("a published version without a vote", () => {
   assert.equal(row([]).status, "unknown");
 });
 
+test("a version that passed a vote but is not in the download area", () => {
+  const vote = { state: "result", versions: ["0.3.0"], subject: "Release Foo JS 0.3.0", started: "2026-07-01", ended: "2026-07-05", published: null, source: "s" };
+  const row = (more, votes = { no_downloads: null }) => ask(healthy({
+    releaseChecks: { status: "ok", doc: { files: { status: "missing" }, cadence: { status: "missing" }, votes: { status: "ok", from: "2025-12-20", list: [{ ...vote, ...more }], ...votes } } },
+  })).evidence.find((r) => r.id === "missing-download");
+  assert.equal(row({ download: null }).status, "person");
+  assert.match(row({ download: null }).found, /"Release Foo JS 0\.3\.0", ended 2026-07-05/);
+  assert.equal(row({ download: "js/foo-js-0.3.0.tgz" }).status, "met");
+  assert.equal(row({ published: "2026-07-06" }).status, "met");
+  assert.equal(row({}).status, "unknown"); // a later vote followed, or it is too new
+  assert.match(row({}, { no_downloads: "no list" }).found, /could not be checked: no list/);
+  assert.match(row({}, {}).found, /collected before this check existed/);
+});
+
 test("user threads need enough of them to count", () => {
   const users = (threads, unanswered, more = {}) => healthy({ activity: { status: "ok", doc: { checked: "2026-12-20", source: "https://x/l", threads: [], pmc_seen: null,
     by_month: { "2026-11": { people: 50, automated: 0 } }, user_threads: { "2026-11": { threads, unanswered, notices: 40 } }, ...more } } });

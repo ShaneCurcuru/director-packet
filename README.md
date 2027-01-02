@@ -109,7 +109,7 @@ The checks use limits, such as five years with the same chair. To use your own, 
 | Who joined or left a PMC | [Whimsy's public files](https://whimsy.apache.org/public/) | `roster-changes/` |
 | Who reports at the next meeting | Whimsy's `committee-info.json` | `packet/serve.py`, and collectors with `--due` |
 | Mail by people and by tools, PMC members seen, threads about the project's future | [Public list archives](https://lists.apache.org/) | `list-activity/` |
-| Release votes, signatures and checksums, usual gap between releases | [Apache Trusted Releases](https://releases.apache.org/) (ATR), and the list archives for votes | `release-checks/` |
+| Release votes, signatures and checksums, usual gap between releases | [Apache Trusted Releases](https://releases.apache.org/) (ATR), the list archives for votes, and the file list of downloads.apache.org | `release-checks/` |
 | Links on project websites | Whimsy's daily scan, and the homepages | `site-links/` |
 | How many people review code | GitHub | `code-reviews/` |
 | Versions published outside apache.org | GitHub, PyPI, npm and crates.io | `release-channels/` |

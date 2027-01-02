@@ -15,6 +15,7 @@
 # pyright: reportOptionalSubscript=false
 
 import contextlib
+import gzip
 import io
 import json
 import sys
@@ -1309,6 +1310,71 @@ class AtrIndex(unittest.TestCase):
         self.assertEqual(plain["state"], "published")
         got = votes([m], [("foo", "3.0", "2026-12-05", "2026-12-04", source)])[0]
         self.assertEqual((got["state"], got["ended"], got["end_source"]), ("result", "2026-12-04", source))
+
+
+class DownloadArea(unittest.TestCase):
+    LINES = (
+        "drwxr-xr-x 2 www-data www-data 4096 2026-11-05 10:00 UTC ./foo/js-0.3.0",
+        "-rw-r--r-- 1 www-data www-data 99 2026-11-01 10:00 UTC ./foo/js/foo-js-0.3.0-RC1-src.tgz",
+        "-rw-r--r-- 1 www-data www-data 99 2026-11-01 10:00 UTC ./foo/js/foo-js-0.4.0-src.tgz.asc",
+        "-rw-r--r-- 1 www-data www-data 99 2020-11-01 10:00 UTC ./foo/old/foo-9.9.0.tgz",
+        "-rw-r--r-- 1 www-data www-data 99 2026-11-01 10:00 UTC ./incubator/bar/bar-1.0.0-M1.tgz",
+    )
+
+    def files(self):
+        return R.listed_files(gzip.compress("\n".join(self.LINES).encode()), "2025-11-26")
+
+    def find(self, version, started="2026-11-03", pid="foo"):
+        return R.find_download({"versions": [version], "started": started}, self.files()[pid])
+
+    def test_reading_the_list(self):
+        found = {"foo": [["2026-11-01", "js/foo-js-0.3.0-RC1-src.tgz"]], "bar": [["2026-11-01", "bar-1.0.0-M1.tgz"]]}
+        self.assertEqual(self.files(), found)
+        with self.assertRaises(ValueError):
+            R.listed_files(gzip.compress(b"<html>"), "2025-11-26")
+
+    def test_finding_a_version(self):
+        self.assertTrue(self.find("0.3.0"))
+        self.assertTrue(self.find("0.3"))
+        self.assertTrue(self.find(R.plain_version("1.0.0-M1"), pid="bar"))
+        for other in ("0.3.1", "3.0", "0.3.0.1", "0", "0.4.0"):
+            self.assertIsNone(self.find(other), other)
+        self.assertTrue(self.find("0.3.0", "2026-12-01"))  # it was in the dev area for a month
+        self.assertIsNone(self.find("0.3.0", "2026-12-02"))  # another component, earlier
+
+    def run_one(self, mails, get, folder):
+        downloads = R.Downloads(get, Path(folder), TODAY)
+        doc = R.update_project("foo", "Foo", listed([]), Path(folder), Web(mails), TODAY, TODAY, downloads=downloads)
+        return doc["votes"]["no_downloads"], [v.get("download", "-") for v in doc["votes"]["list"]]
+
+    def test_only_the_last_vote_that_passed_is_looked_for(self):
+        def voted(version, day):
+            start = mail(day, f"[VOTE] Release Foo JS {version}")
+            return start, mail(day, f"[RESULT] [VOTE] Release Foo JS {version}", parent=start["mid"])
+
+        packed = gzip.compress("\n".join(self.LINES).encode())
+        get = mock.Mock(return_value=packed)
+        older, lost, found = voted("0.2.0", "2026-10-01"), voted("0.5.0", "2026-11-03"), voted("0.3.0", "2026-11-03")
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.run_one([*older, *lost], get, d), (None, [None, "-"]))
+            self.assertEqual(self.run_one(found, get, d + "/b")[1], ["js/foo-js-0.3.0-RC1-src.tgz"])
+            self.assertEqual(self.run_one(found, get, d + "/b")[1], ["js/foo-js-0.3.0-RC1-src.tgz"])
+            self.assertEqual(get.call_count, 2)  # kept for the day
+            self.assertEqual(self.run_one(voted("0.5.0", "2026-12-20"), get, d + "/c"), (None, ["-"]))  # too new
+            self.assertEqual(get.call_count, 2)  # not read if no vote needs it
+
+    def test_a_list_that_cannot_be_read_is_not_a_missing_release(self):
+        start = mail("2026-11-03", "[VOTE] Release Foo JS 0.5.0")
+        mails = [start, mail("2026-11-05", "[RESULT] [VOTE] Release Foo JS 0.5.0", parent=start["mid"])]
+        for get in (
+            mock.Mock(side_effect=OSError("down")),
+            mock.Mock(return_value=gzip.compress(b"x")),
+            lambda _: b"x",
+        ):
+            with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(io.StringIO()):
+                why, looked = self.run_one(mails, get, d)
+            self.assertIn("could not be read", why)
+            self.assertEqual(looked, ["-"])
 
 
 class Run(unittest.TestCase):

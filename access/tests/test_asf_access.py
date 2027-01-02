@@ -351,6 +351,9 @@ class Copies(unittest.TestCase):
                 opened = re.findall(r"urlopen\([^)]*", text)
                 # GitHub's API, with its own sign-in, is the only other way out.
                 self.assertTrue(all("GRAPHQL" in call for call in opened), f"{path}: {opened}")
+                if path.name == "release_checks.py":
+                    # One list of all files, at most once a day: the release catalog lacks some releases.
+                    text = text.replace("https://downloads.apache.org/zzz/find-ls2.txt.gz", "", 1)
                 self.assertNotRegex(text, r"https?://(?:dist|downloads|archive)\.apache\.org", path)
 
 
