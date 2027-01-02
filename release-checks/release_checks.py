@@ -19,7 +19,7 @@
 """Release checks: release votes, release files, and the gap between releases.
 
 Self-contained: standard library only, and imports nothing from the other
-modules. Reads three public sources and writes
+modules. Reads public sources only and writes
 
     cache/release-checks/<project>.json          one file per project
     cache/release-checks/_cache/<project>.json   this module's own cache
@@ -30,6 +30,7 @@ modules. Reads three public sources and writes
   - https://lists.apache.org/ for all other release votes, which ATR does not have:
     which have a result, were cancelled or replaced, or never got a result?
     How many PMC members voted for a version that was released?
+  - downloads.apache.org, one list of all its files, for a version that passed a vote but is not in ATR.
   - https://whimsy.apache.org/public/ for the members of each PMC (from LDAP), and when they
     joined (from committee-info).
   - comdev-metrics, on https://projects.apache.org/, for the list of committees.
@@ -42,7 +43,9 @@ See README.md for the file format.
 
 import argparse
 import difflib
+import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -64,6 +67,7 @@ if TYPE_CHECKING:
 ARCHIVE = "https://lists.apache.org/"
 ATR = "https://releases.apache.org/"  # Apache Trusted Releases, the first source for all release data
 CATALOG = "https://release-catalog.apache.org/"  # the same data as pages, for people. Only linked, never read
+DOWNLOADS = "https://downloads.apache.org/zzz/find-ls2.txt.gz"  # every file that is in the download area now
 COMMITTEES = "https://projects.apache.org/metrics/data/_cache/committees.json"
 LDAP = "https://whimsy.apache.org/public/public_ldap_projects.json"
 PEOPLE = "https://whimsy.apache.org/public/public_ldap_people.json"
@@ -76,6 +80,8 @@ VOTE_DAYS = 365  # how far back votes are read
 OVERLAP_DAYS = 5  # later runs read this many days again, for mail that arrived late
 OPEN_DAYS = 14  # a vote without a result is "open" for this long
 PUBLISH_DAYS = 90  # a release belongs to a vote if published within this many days of it
+DOWNLOAD_DAYS = 14  # after a vote, before its version is looked for in the download area
+STAGED_DAYS = 30  # a file moved from the dev area keeps its date, which can be this long before the vote
 GAP_YEARS = 5  # releases considered for the usual gap
 SAME_RELEASE_DAYS = 7  # releases this close together count as one
 MIN_GAPS = 4  # fewer gaps than this give no "usual"
@@ -812,6 +818,80 @@ def finish(v: dict, votes: list[dict], released: list[tuple], today: date, catal
     }
 
 
+# --- The download area ---
+
+LISTED = re.compile(r"^-.* (\d{4}-\d\d-\d\d) \d\d:\d\d UTC \./(?:incubator/)?([^/]+)/(.+)$")
+# Signatures, checksums, and the pages of documentation that some projects keep there.
+NOT_PACKAGE = re.compile(r"\.(?:asc|sig|md5|mds|sha\d*|html?|css|js|png|svg|gif|jpe?g|woff2?|ttf|map|rd)$", re.I)
+
+
+def listed_files(packed: bytes, since: str) -> dict[str, list]:
+    """{folder: [[date, path]]} from the download area's own list. A folder is there even if all in it is older."""
+    out: dict[str, list] = {}
+    with gzip.open(io.BytesIO(packed), "rt", encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            if m := LISTED.match(line.rstrip("\n")):
+                files = out.setdefault(m[2], [])
+                if m[1] >= since and m[2] != "tmp" and not NOT_PACKAGE.search(m[3]):
+                    files.append([m[1], m[3]])
+    if not out:
+        raise ValueError("the list of the download area changed its format")
+    return out
+
+
+def find_download(row: dict, files: list) -> str | None:
+    """A file with the version of a vote, from about its time or later."""
+    first = (day(row["started"]) - timedelta(days=STAGED_DAYS)).isoformat()
+    numbers = [re.escape(re.sub(r"(?:\.0)+$", "", v)) for v in row["versions"]]
+    version = re.compile(rf"(?<![\d.])(?:{'|'.join(numbers)})(?:\.0)*(?!\.?\d)")
+    return next((path for at, path in files if at >= first and version.search(plain_version(path))), None)
+
+
+class Downloads:
+    """The download area's list of its files, read when a vote first needs it, and kept for the day."""
+
+    def __init__(self, get, data_dir: Path, today: date):
+        self.get, self.path, self.today = get, data_dir / "_cache" / "_downloads.json", today
+        self.files, self.problem = None, None
+
+    def of(self, pid: str) -> list:
+        """The files of one project. Raises OSError if they are not known."""
+        if self.files is None and not self.problem:
+            self._load()
+        if self.files is None:
+            raise OSError(self.problem)
+        if pid not in self.files:
+            raise OSError(f"the download area has no folder {pid}")
+        return self.files[pid]
+
+    def _load(self) -> None:
+        kept = read_json(self.path)
+        if kept and kept.get("read") == self.today.isoformat():
+            self.files = kept["files"]
+            return
+        since = (self.today - timedelta(days=VOTE_DAYS + STAGED_DAYS)).isoformat()
+        try:
+            self.files = listed_files(self.get(DOWNLOADS), since)
+        except (OSError, ValueError, EOFError) as e:
+            self.problem = f"the list of the download area could not be read ({e})"
+            print(f"  {self.problem}", file=sys.stderr)
+            return
+        write_json(self.path, {"read": self.today.isoformat(), "files": self.files})
+
+
+def look_for_downloads(rows: list[dict], pid: str, downloads: Downloads, today: date) -> str | None:
+    """Add "download" to each vote that passed, if neither the catalog nor a later vote followed: a file with
+    its version, or None. Returns why they could not be looked for, if so, and then adds nothing."""
+    try:
+        for row in rows:
+            ended = day(row["ended"] or row["started"])
+            if row["state"] == "result" and not row["followed"] and (today - ended).days > DOWNLOAD_DAYS:
+                row["download"] = find_download(row, downloads.of(pid))
+    except OSError as e:
+        return str(e)
+    return None
+
+
 # --- Dates and files ---
 
 
@@ -951,6 +1031,7 @@ def votes_part(
     fetch,
     today: date,
     roster: dict | None = None,
+    downloads: Downloads | None = None,
 ) -> dict:
     old, status, detail = cache.get("votes"), "ok", None
     start = today - timedelta(days=VOTE_DAYS)
@@ -968,13 +1049,15 @@ def votes_part(
         status, detail = "degraded", f"not all vote mail could be read ({e})"
     if not old:
         return {"status": "missing", "detail": "the list archive could not be read"}
+    rows = find_votes(old["mails"], pid, released, today, catalog_date, roster)
     return {
         "status": status,
         "detail": detail,
         "checked": old["checked"],
         "from": start.isoformat(),
         "to": old["checked"],
-        "list": find_votes(old["mails"], pid, released, today, catalog_date, roster),
+        "no_downloads": look_for_downloads(rows, pid, downloads, today) if downloads else "it was not looked at",
+        "list": rows,
     }
 
 
@@ -1103,6 +1186,7 @@ def update_project(
     catalog_date: date | None,
     roster: dict | None = None,
     recheck: int | None = RECHECK_DAYS,
+    downloads: Downloads | None = None,
 ) -> dict:
     """Refresh one project and write its file. ``releases`` is what atr_index() has for
     it, or None if ATR could not be read. ``catalog_date`` is how new that list is.
@@ -1133,7 +1217,7 @@ def update_project(
     files = files_part(cache, pid, releases and releases["current"], fetch, today, recheck)
     # Files written before 2026-12-27 have no votes from ATR.
     rows = [tuple([*r, None, None][:5]) for r in dated["list"]] if dated else []
-    votes = votes_part(cache, pid, rows, day(dated["newest"]) if dated else None, fetch, today, roster)
+    votes = votes_part(cache, pid, rows, day(dated["newest"]) if dated else None, fetch, today, roster, downloads)
     gap = (
         {"status": "missing", "detail": "the release catalog could not be read"}
         if not dated
@@ -1267,10 +1351,11 @@ def main(argv=None) -> int:
     add_robots_option(ap)
     args = ap.parse_args(argv)
     data_dir = cache_folder("release-checks", args.cache_dir)
-    fetch = Access(
-        USER_AGENT, DELAYS, timeout=120, respect_disallow=args.respect_disallow
-    ).json  # reads robots.txt first, and waits between requests
+    # It reads robots.txt first, and waits between requests.
+    access = Access(USER_AGENT, DELAYS, timeout=120, respect_disallow=args.respect_disallow)
+    fetch = access.json
     today = datetime.now(UTC).date()
+    downloads = Downloads(lambda url: access.open(url).body, data_dir, today)
     committees = {c["id"]: c for c in fetch(COMMITTEES)}
     try:
         releases = atr_index(fetch, data_dir, today, WHOLE_DAYS_ONE if args.project else WHOLE_DAYS)
@@ -1306,6 +1391,7 @@ def main(argv=None) -> int:
             catalog_date,
             pmcs.get(pid),
             recheck,
+            downloads=downloads,
         )
         failed += doc["status"] == "degraded" or bool(doc.get("failed"))
         print(f"{n}/{len(wanted)} {pid}: {doc['status']}", flush=True)

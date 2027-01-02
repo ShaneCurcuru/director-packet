@@ -61,6 +61,7 @@ const DETAILS = {
   "few-votes": [{ file: CHECKS, name: "count_votes" }, { file: CHECKS, name: "cast" }, { file: CHECKS, name: "member" }, { file: CHECKS, name: "read_votes_in_full" }],
   "unfinished-votes": [{ file: CHECKS, name: "find_votes" }, { file: CHECKS, name: "parse_subject" }, { file: CHECKS, name: "closing_words" }, { file: CHECKS, name: "read_in_full" }],
   "release-files": [{ file: CHECKS, name: "files_part" }, { file: CHECKS, name: "check_release" }],
+  "missing-download": [{ file: CHECKS, name: "look_for_downloads" }, { file: CHECKS, name: "find_download" }],
   "release-gap": [{ file: CHECKS, name: "cadence" }],
   "quiet-dev-list": [{ file: MAIL, name: "classify" }],
   "mail-drop": [{ file: MAIL, name: "classify" }],
